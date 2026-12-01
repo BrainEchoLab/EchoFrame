@@ -351,6 +351,16 @@ void EchoFrameCore::process(const int16_t *RF, const bool startStorage) {
     eventTimer.start("RFTransfer");
     rfFormatter.transferRF2GPU(RF);
     eventTimer.stop("RFTransfer");
+    // Check the tags of the device copy, which is what the beamformer reads, so
+    // that a corruption during the transfer shows too. The result is collected
+    // after the PDI transfer below, which already waits for the GPU.
+    const bool tagCheckEnabled = mTimeTagMonitor.spec().enabled;
+    const TimeTagLayout tagLayout{
+        resources.receiveSpec.nSamples,
+        static_cast<int64_t>(resources.receiveSpec.nRepeats) *
+            resources.receiveSpec.nTX,
+        resources.receiveSpec.nChannels};
+    if (tagCheckEnabled) mTimeTagGpu.launch(rfFormatter.getRawRF(), tagLayout);
     eventTimer.start("RFFormatting");
     rfFormatter.RF2BFType();
     eventTimer.stop("RFFormatting");
@@ -370,6 +380,9 @@ void EchoFrameCore::process(const int16_t *RF, const bool startStorage) {
     float *pdiResult = pdiObject->getResults();
     mLastPDIResult = pdiResult;
     eventTimer.stop("PDITransfer");
+    if (tagCheckEnabled) {
+        mTimeTagMonitor.update(mTimeTagGpu.collect(), tagLayout);
+    }
     // Perform storage operations if required.
     doStorage(storageInitialized, startStorage, resources.bfStorageSpec,
               bfStorageHandler, bfFormatter, resources.pdiStorageSpec,
@@ -507,6 +520,14 @@ EchoFrameTimings EchoFrameCore::getLastTimings() {
     t.pdi_storage    = eventTimer.elapsedTime("PDIStorage");
     t.total          = eventTimer.elapsedTime("TotalTime");
     return t;
+}
+
+void EchoFrameCore::setTimeTagCheck(const TimeTagCheckSpec &spec) {
+    mTimeTagMonitor.configure(spec);
+}
+
+TimeTagReport EchoFrameCore::getLastTimeTagReport() const {
+    return mTimeTagMonitor.lastReport();
 }
 
 EchoFrameStorageStats EchoFrameCore::getStorageStats() const {
