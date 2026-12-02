@@ -35,7 +35,6 @@ static mxArray *buildMatlabTimings(const EchoFrame::EchoFrameTimings &timings);
 static mxArray *buildStorageStats(
     const EchoFrame::EchoFrameStorageStats &core);
 static mxArray *buildTimeTagReport(const EchoFrame::TimeTagReport &report);
-static EchoFrame::TimeTagCheckSpec parseTimeTagCheckSpec(const mxArray *spec);
 
 // RF is never staged into buffers of ours. Copying each frame cost a whole RF
 // frame per slot -- about 50 ms on the clinic protocol, which put the loop over
@@ -262,12 +261,6 @@ static void efMexDispatch(int nlhs, mxArray *plhs[], int nrhs,
         if (!ef_handle) mexErrMsgTxt("EchoFrame is not initialized.");
         if (nlhs != 1) mexErrMsgTxt("timings requires exactly one output.");
         plhs[0] = buildMatlabTimings(EchoFrameGetLastTimings(ef_handle));
-    } else if (command == "set_time_tag_check") {
-        if (!ef_handle) mexErrMsgTxt("EchoFrame is not initialized.");
-        if (nrhs != 2) {
-            mexErrMsgTxt("set_time_tag_check requires a settings struct.");
-        }
-        EchoFrameSetTimeTagCheck(ef_handle, parseTimeTagCheckSpec(prhs[1]));
     } else if (command == "time_tag_report") {
         if (!ef_handle) mexErrMsgTxt("EchoFrame is not initialized.");
         if (nlhs != 1)
@@ -413,41 +406,6 @@ bufferType_t *mxGetBuffer(const mxArray *mxBuffer) {
             "implemented\n");
 
     return buffer;
-}
-
-// A numeric or logical scalar field of a settings struct, or a default if the
-// field is absent.
-static double scalarField(const mxArray *settings, const char *name,
-                          double fallback) {
-    const mxArray *field = mxGetField(settings, 0, name);
-    if (!field) return fallback;
-    if ((!mxIsNumeric(field) && !mxIsLogical(field)) || mxIsComplex(field) ||
-        mxGetNumberOfElements(field) != 1) {
-        std::ostringstream message;
-        message << "time tag check: '" << name << "' must be a real scalar.";
-        mexErrMsgTxt(message.str().c_str());
-    }
-    return mxGetScalar(field);
-}
-
-static EchoFrame::TimeTagCheckSpec parseTimeTagCheckSpec(const mxArray *spec) {
-    if (!mxIsStruct(spec) || mxGetNumberOfElements(spec) != 1) {
-        mexErrMsgTxt("time tag check: settings must be a scalar struct.");
-    }
-    EchoFrame::TimeTagCheckSpec result;
-    result.enabled = scalarField(spec, "enabled", 0.0) != 0.0;
-    result.eventPeriodSeconds = scalarField(spec, "eventPeriodSeconds", 0.0);
-    const double tolerance = scalarField(spec, "toleranceTicks", 3.0);
-    if (!(result.eventPeriodSeconds >= 0.0)) {
-        mexErrMsgTxt("time tag check: eventPeriodSeconds must be >= 0.");
-    }
-    if (!(tolerance >= 0.0 && tolerance <= 2147483647.0) ||
-        tolerance != static_cast<int32_t>(tolerance)) {
-        mexErrMsgTxt(
-            "time tag check: toleranceTicks must be a non-negative integer.");
-    }
-    result.toleranceTicks = static_cast<int32_t>(tolerance);
-    return result;
 }
 
 // A report field holding a count or an index, as a MATLAB double.

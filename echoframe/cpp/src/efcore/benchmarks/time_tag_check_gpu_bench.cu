@@ -71,7 +71,7 @@ int main(int argc, char **argv) {
     std::uniform_int_distribution<int> noise(-3000, 3000);
     for (size_t i = 0; i < samples; ++i)
         host[i] = static_cast<int16_t>(noise(generator));
-    const double periodTicks = 67e-6 / kTimeTagTickSeconds;
+    const double periodTicks = 67e-6 / Beamform::kDefaultTimeTagTickSeconds;
     const int64_t rows = layout.nEvents * layout.nSamples;
     for (int64_t c = 0; c < layout.nChannels; ++c) {
         for (int64_t e = 0; e < layout.nEvents; ++e) {

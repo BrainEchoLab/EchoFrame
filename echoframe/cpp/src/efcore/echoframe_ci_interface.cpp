@@ -82,11 +82,6 @@ EchoFrame::EchoFrameStorageStats EchoFrameGetStorageStats(
     return handle->core.getStorageStats();
 }
 
-void EchoFrameSetTimeTagCheck(EchoFrameHandle *handle,
-                              const EchoFrame::TimeTagCheckSpec &spec) {
-    handle->core.setTimeTagCheck(spec);
-}
-
 EchoFrame::TimeTagReport EchoFrameGetLastTimeTagReport(
     EchoFrameHandle *handle) {
     return handle->core.getLastTimeTagReport();

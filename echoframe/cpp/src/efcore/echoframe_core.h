@@ -239,15 +239,9 @@ class EchoFrameCore {
     EchoFrameStorageStats getStorageStats() const;
 
     /**
-     * @brief Sets what the RF time-tag integrity check looks at. Disabled until
-     * called with spec.enabled set. Forgets the previous ensemble.
-     * @param spec What to check and how strictly.
-     */
-    void setTimeTagCheck(const TimeTagCheckSpec &spec);
-
-    /**
      * @brief Returns the integrity report of the most recent process() call.
-     * @return TimeTagReport, with checked false when the check is disabled.
+     * @return TimeTagReport, with checked false when
+     * ReceiveSpec.hasTimeTags is not set.
      */
     TimeTagReport getLastTimeTagReport() const;
 

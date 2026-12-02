@@ -20,10 +20,9 @@
 
 #include <cstdint>
 
-namespace EchoFrame {
+#include "../beamformer/resources.h"
 
-/// Seconds per tick of the hardware time tag.
-constexpr double kTimeTagTickSeconds = 1.0 / 4.0e4;
+namespace EchoFrame {
 
 /**
  * @struct TimeTagLayout
@@ -38,10 +37,11 @@ struct TimeTagLayout {
 
 /**
  * @struct TimeTagCheckSpec
- * @brief Whether to check, and how strictly.
+ * @brief What the tags mean and how strictly to judge them.
  */
 struct TimeTagCheckSpec {
-    bool enabled{false};
+    /// Seconds per tick.
+    double tickSeconds{Beamform::kDefaultTimeTagTickSeconds};
     /// Expected time between consecutive TX/RX events. Zero skips every check
     /// that compares against an expected time; channel agreement and backwards
     /// steps are still checked.
@@ -50,6 +50,18 @@ struct TimeTagCheckSpec {
     /// quantised, so a step carries up to one tick of rounding.
     int32_t toleranceTicks{3};
 };
+
+/**
+ * @brief The check settings that follow from how an acquisition is described.
+ * @param receiveSpec Carries the tick length and the event period.
+ */
+inline TimeTagCheckSpec timeTagCheckSpecFor(
+    const Beamform::ReceiveSpec &receiveSpec) {
+    TimeTagCheckSpec spec;
+    spec.tickSeconds = receiveSpec.timeTagTickSeconds;
+    spec.eventPeriodSeconds = receiveSpec.eventPeriodSeconds;
+    return spec;
+}
 
 /**
  * @struct TimeTagSummary
@@ -88,8 +100,8 @@ struct TimeTagSummary {
  * took longer than expected, inside the ensemble or since the previous one.
  */
 struct TimeTagReport {
-    bool checked{
-        false};  ///< False when the check is off or the layout is wrong.
+    bool checked{false};  ///< False when the acquisition has no time tags or
+                          ///< the layout is wrong.
 
     int64_t nEventsChecked{0};  ///< Every event of the ensemble.
     int64_t nChannelDisagreements{0};
@@ -134,7 +146,7 @@ struct TimeTagReport {
  * @details Does not look at the previous ensemble; TimeTagMonitor adds that.
  * @param summary What the GPU found.
  * @param layout Shape of the ensemble.
- * @param spec How strictly to judge. spec.enabled is not consulted.
+ * @param spec What the tags mean and how strictly to judge them.
  */
 TimeTagReport buildTimeTagReport(const TimeTagSummary &summary,
                                  const TimeTagLayout &layout,

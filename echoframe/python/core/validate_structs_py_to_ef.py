@@ -67,6 +67,15 @@ _EXPECTED = {
     ],
 }
 
+# Fields a spec may omit; they are cast when present.
+_OPTIONAL = {
+    "ReceiveSpec": [
+        ("hasTimeTags",            LOGICAL),
+        ("timeTagTickSeconds",     DOUBLE),
+        ("transmitReceiveTimeMus", DOUBLE),
+    ],
+}
+
 # ─────────────────────────── helpers ───────────────────────────────────────
 def _cast(value, dtype):
     """Cast scalar / ndarray to dtype, preserving arrays when needed."""
@@ -96,6 +105,9 @@ def _validate_and_cast(name: str, spec: dict) -> dict:
             raise ValueError(f"{name}: field '{field}' is empty / uninitialised")
 
         out[field] = _cast(value, dtype)
+    for field, dtype in _OPTIONAL.get(name, []):
+        if field in spec:
+            out[field] = _cast(spec[field], dtype)
     return out
 
 # ─────────────────────────── public API ────────────────────────────────────

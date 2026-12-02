@@ -56,7 +56,8 @@ constexpr int64_t kSamples = 4;
 constexpr int64_t kEvents = 600;
 constexpr int64_t kChannels = 16;
 constexpr double kEventPeriodSeconds = 67e-6;
-constexpr double kPeriodTicks = kEventPeriodSeconds / kTimeTagTickSeconds;
+constexpr double kPeriodTicks =
+    kEventPeriodSeconds / Beamform::kDefaultTimeTagTickSeconds;
 // Ticks between the starts of two consecutive ensembles.
 constexpr uint32_t kEnsembleTicks = 1608;
 
@@ -109,7 +110,6 @@ Ensemble healthy(uint32_t startTick = 1000000) {
 
 TimeTagCheckSpec makeSpec() {
     TimeTagCheckSpec spec;
-    spec.enabled = true;
     spec.eventPeriodSeconds = kEventPeriodSeconds;
     return spec;
 }
@@ -142,7 +142,7 @@ int main() {
         expectCount("every event is checked", r.nEventsChecked, kEvents);
         expectNear("span is (events - 1) periods", r.spanSeconds,
                    (kEvents - 1) * kEventPeriodSeconds,
-                   2 * kTimeTagTickSeconds);
+                   2 * Beamform::kDefaultTimeTagTickSeconds);
         expect("steps are two or three ticks",
                r.minStepTicks == 2 && r.maxStepTicks == 3, true);
     }
@@ -155,10 +155,12 @@ int main() {
         expect("delayed", r.delayed, true);
         expect("not corrupted", r.corrupted, false);
         expectNear("span error is the stall", r.spanErrorSeconds,
-                   4000 * kTimeTagTickSeconds, 2 * kTimeTagTickSeconds);
+                   4000 * Beamform::kDefaultTimeTagTickSeconds,
+                   2 * Beamform::kDefaultTimeTagTickSeconds);
         expectCount("the long step is found at the stall", r.maxStepEvent, 299);
         expectNear("the long step is the stall", r.maxStepErrorSeconds,
-                   4000 * kTimeTagTickSeconds, 2 * kTimeTagTickSeconds);
+                   4000 * Beamform::kDefaultTimeTagTickSeconds,
+                   2 * Beamform::kDefaultTimeTagTickSeconds);
     }
 
     run("tolerance: a few ticks of lengthening are not a delay");
@@ -325,14 +327,15 @@ int main() {
         expect("on time: not delayed", r2.delayed, false);
         expect("on time: not corrupted", r2.corrupted, false);
         expectNear("on time: gap error is about zero", r2.gapErrorSeconds, 0.0,
-                   2 * kTimeTagTickSeconds);
+                   2 * Beamform::kDefaultTimeTagTickSeconds);
 
         const Ensemble third = healthy(start + 2 * kEnsembleTicks + 4000);
         const TimeTagReport r3 = monitor.update(summaryOf(third), third.layout);
         expect("4000 ticks late: delayed", r3.delayed, true);
         expect("4000 ticks late: not corrupted", r3.corrupted, false);
         expectNear("the gap error is the delay", r3.gapErrorSeconds,
-                   4000 * kTimeTagTickSeconds, 4 * kTimeTagTickSeconds);
+                   4000 * Beamform::kDefaultTimeTagTickSeconds,
+                   4 * Beamform::kDefaultTimeTagTickSeconds);
 
         const Ensemble fourth = healthy(start + 3 * kEnsembleTicks);
         const TimeTagReport r4 =
@@ -350,6 +353,39 @@ int main() {
         monitor.configure(makeSpec());
         expect("configuring forgets the last report",
                monitor.lastReport().checked, false);
+    }
+
+    run("\nsettings follow from the ReceiveSpec");
+    {
+        Beamform::ReceiveSpec receive;
+        expect("tags are absent unless the spec says so", receive.hasTimeTags,
+               false);
+        const TimeTagCheckSpec derived = timeTagCheckSpecFor(receive);
+        expectNear("the default tick is 25 us", derived.tickSeconds, 25e-6,
+                   1e-12);
+        expectNear("no event period by default", derived.eventPeriodSeconds,
+                   0.0, 1e-12);
+
+        receive.timeTagTickSeconds = 50e-6;
+        receive.eventPeriodSeconds = 100e-6;
+        const TimeTagCheckSpec custom = timeTagCheckSpecFor(receive);
+        expectNear("the tick is taken from the spec", custom.tickSeconds, 50e-6,
+                   1e-12);
+        expectNear("the period is taken from the spec",
+                   custom.eventPeriodSeconds, 100e-6, 1e-12);
+
+        // The same tags mean twice the time with twice the tick, and the
+        // period in ticks halves with it, so a healthy ensemble stays healthy.
+        const Ensemble e = healthy();
+        TimeTagCheckSpec slow = makeSpec();
+        const TimeTagReport base = judge(e, slow);
+        slow.tickSeconds *= 2.0;
+        slow.eventPeriodSeconds *= 2.0;
+        const TimeTagReport doubled = judge(e, slow);
+        expectNear("a doubled tick doubles the span", doubled.spanSeconds,
+                   2.0 * base.spanSeconds, 1e-9);
+        expect("a doubled tick with a doubled period is still healthy",
+               doubled.corrupted || doubled.delayed, false);
     }
 
     std::printf("\n%s\n", failures == 0 ? "all checks passed" : "FAILED");

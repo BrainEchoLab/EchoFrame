@@ -42,7 +42,7 @@ void cudaOk(cudaError_t error, const char *what) {
     }
 }
 
-constexpr double kPeriodTicks = 67e-6 / kTimeTagTickSeconds;
+constexpr double kPeriodTicks = 67e-6 / Beamform::kDefaultTimeTagTickSeconds;
 
 struct Ensemble {
     TimeTagLayout layout;

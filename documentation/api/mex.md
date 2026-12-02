@@ -27,7 +27,6 @@ fills in derived fields and casts each field to the type the converter expects.
 | `process_pdi_only` | `BF, saveFlag` | `PDI` |
 | `timings` | none | `timings` struct for the last `process` |
 | `storage_stats` | none | per-stream write instrumentation |
-| `set_time_tag_check` | `settings` struct | none |
 | `time_tag_report` | none | `report` struct for the last `process` |
 | `destroy` | none | none |
 
@@ -172,46 +171,46 @@ each a struct:
 | `blockedTotalMs` / `blockedMaxMs` | time `process` spent waiting for queue room |
 | `verified` / `corrupted` | buffers checked, and mismatches, under `EF_STORAGE_VERIFY` |
 
-### set_time_tag_check / time_tag_report
+### time_tag_report
 
 Verasonics hardware writes a 32-bit counter into the first two samples of every
 channel of every TX/RX event, in 25 us ticks. Every channel of a healthy ensemble
 carries the same tag for an event, and the tag advances by one event period from
 one event to the next. A buffer that mixes data from two ensembles, as a DMA race
 does, breaks that, and a stall of the sequencer lengthens one step. The check reads
-the tags and reports; it never changes the data. It is **off** until enabled, and
-`init` resets it, so enable it after `init`.
+the tags and reports; it never changes the data.
+
+The acquisition is described by optional `ReceiveSpec` fields given to `init`, and
+the check runs on every `process` call when `hasTimeTags` is true:
 
 ```matlab
-echoframe_mex('set_time_tag_check', struct( ...
-    'enabled', true, ...
-    'eventPeriodSeconds', 67e-6, ...   % time between TX/RX events
-    'toleranceTicks', 3));
+ReceiveSpec.hasTimeTags = true;
+ReceiveSpec.transmitReceiveTimeMus = 67;   % time between TX/RX events
+echoframe_mex('init', ReceiveSpec, ...);
 [PDI, Bmode] = echoframe_mex('process', RF, saveFlag);
 report = echoframe_mex('time_tag_report');
 ```
 
-Settings, all optional except `enabled`:
-
 | Field | Meaning |
 |-------|---------|
-| `enabled` | turn the check on |
-| `eventPeriodSeconds` | expected time between TX/RX events; `0` skips every check against an expected time, and channel agreement and backward steps are still checked |
-| `toleranceTicks` | allowed deviation of a step, a span or a gap, in ticks (default 3) |
+| `hasTimeTags` | the RF carries Verasonics time tags; default `false` (for example, simulated RF has none) |
+| `transmitReceiveTimeMus` | time between TX/RX events in microseconds; absent skips every check against an expected time, and channel agreement and backward steps are still checked |
+| `timeTagTickSeconds` | seconds per tick; default `25e-6`, from the Verasonics Vantage User Manual, section 11.2 |
+
+The same tick length is used to decode the tags that are saved with the RF.
 
 The check runs on the GPU, on the RF in device memory after the host-to-device
 copy, which is the data the beamformer reads, so a corruption during that copy shows
 too. It reads the tag of **every event on every channel**. That takes about 0.23 ms
 on the clinic protocol (1.18 GB, 128 channels, 9000 events) and about 0.3 ms on
 1.7 GB with 1024 channels, against 28 to 36 ms for the copy, and the result is
-collected after the PDI transfer, which already waits for the GPU. Timestamps are
-checked only when the check is enabled.
+collected after the PDI transfer, which already waits for the GPU. 
 
 The report is a struct:
 
 | Field | Meaning |
 |-------|---------|
-| `checked` | false when the check is off or the data cannot carry tags |
+| `checked` | false when `hasTimeTags` is not set or the data cannot carry tags |
 | `corrupted` | the channels disagree, their spans differ, time steps backwards, the ensemble is shorter than possible, or it starts before the previous one ended |
 | `delayed` | the channels agree and the sequencer took longer than expected, inside the ensemble or since the previous one |
 | `nEventsChecked` | events read on every channel: all of them |

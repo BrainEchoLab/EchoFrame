@@ -1,11 +1,13 @@
 % verify_time_tag_check - The RF time-tag integrity check, end to end through the MEX.
 %
 % Verasonics hardware writes a 32-bit tick counter into the first two samples of every
-% channel of every TX/RX event. echoframe_mex can check those tags on every process()
-% call and report on the ensemble:
+% channel of every TX/RX event. When ReceiveSpec describes them, echoframe_mex checks
+% them on every process() call and reports on the ensemble:
 %
-%   echoframe_mex('set_time_tag_check', settings)   turn the check on (off by default)
-%   report = echoframe_mex('time_tag_report')       result of the last process() call
+%   ReceiveSpec.hasTimeTags            logical, the RF carries tags (default false)
+%   ReceiveSpec.transmitReceiveTimeMus event period in us, the expected step
+%   ReceiveSpec.timeTagTickSeconds     tick length (default 25e-6)
+%   report = echoframe_mex('time_tag_report')   result of the last process() call
 %
 % This plants synthetic tags in a simulated RF buffer and checks the verdicts:
 %
@@ -50,6 +52,7 @@ ReceiveSpec.Fs             = 20e6;
 ReceiveSpec.nTransmissions = numel(TransmitSpec.steer);
 ReceiveSpec.samplingMode   = 'BS100BW';
 ReceiveSpec.nBuffers       = 1;
+ReceiveSpec.transmitReceiveTimeMus = 67;
 
 ReconSpec.bfDataType        = 'complex single';
 ReconSpec.filterFrequencies = logical(false);
@@ -95,37 +98,42 @@ nEvents   = double(ReceiveSpec.nTransmissions) * double(ReceiveSpec.nRepeats);
 nChannels = size(RF, 2);
 assert(size(RF, 1) == nSamples * nEvents, 'RF rows are not nSamples * nEvents.');
 
-eventPeriodSeconds = 67e-6;
+eventPeriodSeconds = double(ReceiveSpec.transmitReceiveTimeMus) * 1e-6;
 tickSeconds        = 1 / 4e4;
 periodTicks        = eventPeriodSeconds / tickSeconds;
 ensembleTicks      = round(nEvents * periodTicks);   % between the starts of two ensembles
 startTick          = uint32(1000000);
 
-echoframe_mex('init', ReceiveSpec, ReconSpec, PDISpec, BFStorageSpec, PDIStorageSpec, ...
-              RFTimeTagStorageSpec, RFStorageSpec);
-cleanup = onCleanup(@() echoframe_mex('destroy')); %#ok<NASGU>
-
+initArgs = {ReconSpec, PDISpec, BFStorageSpec, PDIStorageSpec, RFTimeTagStorageSpec, RFStorageSpec};
 pass = true;
 
-%% Off by default
+%% Settings are validated, naming the field
+bad = ReceiveSpec;
+bad.hasTimeTags = 1;                         % numeric, not logical
+pass = check('hasTimeTags that is not logical is rejected, naming the field', ...
+             errors_naming(@() echoframe_mex('init', bad, initArgs{:}), 'hasTimeTags')) && pass;
+bad = ReceiveSpec;
+bad.hasTimeTags = true;
+bad.timeTagTickSeconds = -1;
+pass = check('a negative timeTagTickSeconds is rejected, naming the field', ...
+             errors_naming(@() echoframe_mex('init', bad, initArgs{:}), 'timeTagTickSeconds')) && pass;
+bad = ReceiveSpec;
+bad.hasTimeTags = true;
+bad.transmitReceiveTimeMus = -5;
+pass = check('a negative transmitReceiveTimeMus is rejected, naming the field', ...
+             errors_naming(@() echoframe_mex('init', bad, initArgs{:}), 'transmitReceiveTimeMus')) && pass;
+
+%% Without hasTimeTags nothing is checked
+echoframe_mex('init', ReceiveSpec, initArgs{:});
 echoframe_mex('process', plant_tags(RF, nSamples, healthy_ticks(startTick, nEvents, nChannels, periodTicks)), false);
 report = echoframe_mex('time_tag_report');
-pass = check('off by default: nothing is checked', ~report.checked) && pass;
+pass = check('no hasTimeTags: nothing is checked', ~report.checked) && pass;
+echoframe_mex('destroy');
 
-%% Settings are validated
-bad = struct('enabled', true, 'eventPeriodSeconds', -1);
-pass = check('a negative eventPeriodSeconds is rejected, naming the field', ...
-             errors_naming(@() echoframe_mex('set_time_tag_check', bad), 'eventPeriodSeconds')) && pass;
-bad = struct('enabled', true, 'toleranceTicks', 1.5);
-pass = check('a fractional toleranceTicks is rejected, naming the field', ...
-             errors_naming(@() echoframe_mex('set_time_tag_check', bad), 'toleranceTicks')) && pass;
-pass = check('settings that are not a struct are rejected', ...
-             errors_naming(@() echoframe_mex('set_time_tag_check', 1), 'struct')) && pass;
-
-%% On: a healthy ensemble, then the next one on time
-settings = struct('enabled', true, 'eventPeriodSeconds', eventPeriodSeconds, ...
-                  'toleranceTicks', 3);
-echoframe_mex('set_time_tag_check', settings);
+%% With hasTimeTags: a healthy ensemble, then the next one on time
+ReceiveSpec.hasTimeTags = true;
+echoframe_mex('init', ReceiveSpec, initArgs{:});
+cleanup = onCleanup(@() echoframe_mex('destroy')); %#ok<NASGU>
 
 % Ensembles advance in time: `cursor` is where the next one starts, one event period
 % after the last tag of the previous one, and each ensemble moves it on.
@@ -215,10 +223,16 @@ pass = check('a single tag: corrupted', report.corrupted) && pass;
 pass = check('a single tag: found at that event', report.firstDisagreeingEvent == 76) && pass;
 pass = check('a single tag: the spread is the difference', report.maxChannelSpreadTicks == 9) && pass;
 
-%% Turned off again
-echoframe_mex('set_time_tag_check', setfield(settings, 'enabled', false)); %#ok<SFLD>
-report = process_with(RF, nSamples, healthy_ticks(cursor, nEvents, nChannels, periodTicks));
-pass = check('turned off again: nothing is checked', ~report.checked) && pass;
+%% A different tick length
+% The same event period is half as many ticks, and the span in seconds follows.
+echoframe_mex('destroy');
+ReceiveSpec.timeTagTickSeconds = 2 * tickSeconds;
+echoframe_mex('init', ReceiveSpec, initArgs{:});
+report = process_with(RF, nSamples, healthy_ticks(startTick, nEvents, nChannels, periodTicks / 2));
+pass = check('a doubled tick with half the ticks per event is healthy', ...
+             report.checked && ~report.corrupted && ~report.delayed) && pass;
+pass = check('a doubled tick: the span is the time the events take', ...
+             abs(report.spanSeconds - (nEvents - 1) * eventPeriodSeconds) < 0.02 * report.spanSeconds) && pass;
 
 fprintf('\n==== %s ====\n', ternary(pass, 'ALL CHECKS PASSED', 'SOME CHECKS FAILED'));
 echoframe_cleanup_dir(out_root);

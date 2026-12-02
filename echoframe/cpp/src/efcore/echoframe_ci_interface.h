@@ -146,21 +146,12 @@ EchoFrame::EchoFrameStorageStats EchoFrameGetStorageStats(
     EchoFrameHandle *handle);
 
 /**
- * @brief EchoFrameSetTimeTagCheck sets what the RF time-tag integrity check
- * looks at. The check is off until it is called with spec.enabled set.
- *
- * @param handle Handle to the EchoFrame object.
- * @param spec What to check and how strictly.
- */
-void EchoFrameSetTimeTagCheck(EchoFrameHandle *handle,
-                              const EchoFrame::TimeTagCheckSpec &spec);
-
-/**
  * @brief EchoFrameGetLastTimeTagReport returns the integrity report of the most
  * recent process() call.
  *
  * @param handle Handle to the EchoFrame object.
- * @return EchoFrame::TimeTagReport, with checked false when the check is off.
+ * @return EchoFrame::TimeTagReport, with checked false when
+ * ReceiveSpec.hasTimeTags is not set.
  */
 EchoFrame::TimeTagReport EchoFrameGetLastTimeTagReport(EchoFrameHandle *handle);
 

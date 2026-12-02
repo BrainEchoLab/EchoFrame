@@ -29,10 +29,10 @@ TimeTagReport buildTimeTagReport(const TimeTagSummary &summary,
 
     report.firstTick = summary.firstTick;
     report.lastTick = summary.lastTick;
-    report.firstTagSeconds = summary.firstTick * kTimeTagTickSeconds;
-    report.lastTagSeconds = summary.lastTick * kTimeTagTickSeconds;
+    report.firstTagSeconds = summary.firstTick * spec.tickSeconds;
+    report.lastTagSeconds = summary.lastTick * spec.tickSeconds;
     const int64_t spanTicks = tickDiff(summary.lastTick, summary.firstTick);
-    report.spanSeconds = spanTicks * kTimeTagTickSeconds;
+    report.spanSeconds = spanTicks * spec.tickSeconds;
 
     report.minStepTicks = summary.minStepTicks;
     report.minStepEvent = summary.minStepEvent;
@@ -41,16 +41,16 @@ TimeTagReport buildTimeTagReport(const TimeTagSummary &summary,
 
     const bool hasPeriod = spec.eventPeriodSeconds > 0.0;
     const double periodTicks =
-        hasPeriod ? spec.eventPeriodSeconds / kTimeTagTickSeconds : 0.0;
+        hasPeriod ? spec.eventPeriodSeconds / spec.tickSeconds : 0.0;
     const double tolerance = std::max<int32_t>(spec.toleranceTicks, 0);
 
     double spanErrorTicks = 0.0;
     if (hasPeriod) {
         spanErrorTicks =
             static_cast<double>(spanTicks) - (layout.nEvents - 1) * periodTicks;
-        report.spanErrorSeconds = spanErrorTicks * kTimeTagTickSeconds;
+        report.spanErrorSeconds = spanErrorTicks * spec.tickSeconds;
         report.maxStepErrorSeconds =
-            (summary.maxStepTicks - periodTicks) * kTimeTagTickSeconds;
+            (summary.maxStepTicks - periodTicks) * spec.tickSeconds;
     }
 
     // Time never steps back, and never advances by much less than one period.
@@ -82,14 +82,13 @@ TimeTagReport TimeTagMonitor::update(const TimeTagSummary &summary,
                 tickDiff(report.firstTick, mPreviousLastTick);
             const bool hasPeriod = mSpec.eventPeriodSeconds > 0.0;
             const double expectedGapTicks =
-                hasPeriod ? mSpec.eventPeriodSeconds / kTimeTagTickSeconds
-                          : 0.0;
+                hasPeriod ? mSpec.eventPeriodSeconds / mSpec.tickSeconds : 0.0;
             const double gapErrorTicks =
                 static_cast<double>(gapTicks) - expectedGapTicks;
             report.hasPreviousEnsemble = true;
-            report.gapSeconds = gapTicks * kTimeTagTickSeconds;
+            report.gapSeconds = gapTicks * mSpec.tickSeconds;
             report.gapErrorSeconds =
-                hasPeriod ? gapErrorTicks * kTimeTagTickSeconds : 0.0;
+                hasPeriod ? gapErrorTicks * mSpec.tickSeconds : 0.0;
 
             // An ensemble cannot start before the previous one has finished.
             const double tolerance = std::max<int32_t>(mSpec.toleranceTicks, 0);
