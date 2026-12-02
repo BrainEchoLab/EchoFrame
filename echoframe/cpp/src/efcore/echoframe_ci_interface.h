@@ -145,6 +145,16 @@ EchoFrame::EchoFrameTimings EchoFrameGetLastTimings(EchoFrameHandle *handle);
 EchoFrame::EchoFrameStorageStats EchoFrameGetStorageStats(
     EchoFrameHandle *handle);
 
+/**
+ * @brief EchoFrameGetLastTimeTagReport returns the integrity report of the most
+ * recent process() call.
+ *
+ * @param handle Handle to the EchoFrame object.
+ * @return EchoFrame::TimeTagReport, with checked false when
+ * ReceiveSpec.hasTimeTags is not set.
+ */
+EchoFrame::TimeTagReport EchoFrameGetLastTimeTagReport(EchoFrameHandle *handle);
+
 #ifdef __cplusplus
 }
 #endif
