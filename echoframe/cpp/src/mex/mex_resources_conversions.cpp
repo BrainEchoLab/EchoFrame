@@ -70,7 +70,7 @@ void convertMexResources(const mxArray *prhs[], EchoframeResources &res) {
     convertPDISpec(res.pdiSpec, res.receiveSpec, res.reconSpec,
                    prhs[INIT_INPUT_PDI_POS]);
 
-    convertFourierReconSpecStructs(res.fourierReconSpec,
+    convertFourierReconSpecStructs(res.fourierReconSpec, res.receiveSpec,
                                    prhs[INIT_INPUT_RECON_POS]);
     disableStorageSpec(res.storageSpec);
 }
@@ -84,7 +84,7 @@ void convertMexResourcesWithStorage(const mxArray *prhs[], int nrhs,
     convertPDISpec(res.pdiSpec, res.receiveSpec, res.reconSpec,
                    prhs[INIT_INPUT_PDI_POS]);
 
-    convertFourierReconSpecStructs(res.fourierReconSpec,
+    convertFourierReconSpecStructs(res.fourierReconSpec, res.receiveSpec,
                                    prhs[INIT_INPUT_RECON_POS]);
     // Storage initialization
     convertStorageStruct(res.bfStorageSpec, prhs[INIT_INPUT_BFSTORE_POS]);
@@ -114,7 +114,7 @@ void convertReinitStorage(const mxArray *prhs[], int nrhs, EchoframeResources &r
     if (res.bfStorageSpec.crop) {
         convertReconStruct(res.reconSpec, res.receiveSpec,
                            prhs[REINIT_INPUT_RECON_POS]);
-        convertFourierReconSpecStructs(res.fourierReconSpec,
+        convertFourierReconSpecStructs(res.fourierReconSpec, res.receiveSpec,
                                        prhs[REINIT_INPUT_RECON_POS]);
     }
     if (res.pdiStorageSpec.crop) {
@@ -272,9 +272,43 @@ void validateFourierReconStruct(const mxArray *s) {
     checkField(s, "tgcVector", mxIsSingle, "single array");
 }
 
+// The lookup tables are copied to the GPU by their expected size, not their
+// actual one: a table built for another number of transmissions would be read
+// past its end, and the garbage turns into NaNs that abort the PDI eigensolver
+// at random.
+static void checkTableSize(const mxArray *reconStruct, const char *fieldName,
+                           size_t expected, const char *meaning) {
+    const size_t actual =
+        mxGetNumberOfElements(mxGetField(reconStruct, 0, fieldName));
+    if (actual != expected) {
+        std::ostringstream oss;
+        oss << "ReconSpec." << fieldName << " has " << actual
+            << " elements but the sequence needs " << expected << " ("
+            << meaning
+            << "). Rebuild it with initialize_image_reconstruction after "
+               "changing "
+               "the sequence.";
+        throw std::invalid_argument(oss.str());
+    }
+}
+
 void convertFourierReconSpecStructs(
-    Beamform::FourierReconSpec &fourierReconSpec, const mxArray *reconStruct) {
+    Beamform::FourierReconSpec &fourierReconSpec,
+    const Beamform::ReceiveSpec &receiveSpec, const mxArray *reconStruct) {
     validateFourierReconStruct(reconStruct);
+    const size_t nTX = static_cast<size_t>(receiveSpec.nTX);
+    const size_t nFast = static_cast<size_t>(receiveSpec.nSamplesIQ);
+    const size_t nChannels = static_cast<size_t>(receiveSpec.nChannels);
+    checkTableSize(reconStruct, "planewaveDelays", 2 * nTX,
+                   "two delays for each transmission");
+    checkTableSize(reconStruct, "frequencyAxis", nFast,
+                   "one frequency for each IQ sample");
+    checkTableSize(reconStruct, "tgcVector", nFast,
+                   "one gain for each IQ sample");
+    checkTableSize(reconStruct, "delayIndices", nFast * nChannels * nTX,
+                   "IQ samples x channels x transmissions");
+    checkTableSize(reconStruct, "interpolationWeights", nFast * nChannels * nTX,
+                   "IQ samples x channels x transmissions");
     fourierReconSpec.delayIndices =
         mxGetInt32s(mxGetField(reconStruct, 0, "delayIndices"));
     fourierReconSpec.interpolationWeights =
