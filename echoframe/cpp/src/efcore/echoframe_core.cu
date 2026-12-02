@@ -523,6 +523,8 @@ EchoFrameTimings EchoFrameCore::getLastTimings() {
     return t;
 }
 
+void EchoFrameCore::resetTimeTagMonitor() { mTimeTagMonitor.reset(); }
+
 TimeTagReport EchoFrameCore::getLastTimeTagReport() const {
     return mTimeTagMonitor.lastReport();
 }
