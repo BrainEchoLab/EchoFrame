@@ -20,13 +20,10 @@ function result = storage_endurance(cfg)
 %
 %    'tissue' (default)  a static scatterer pattern, modulated slowly, plus noise: a
 %                        low-rank ensemble with one dominant component, as real fUSI
-%                        RF is. EchoFrame's PDI handles it reliably.
+%                        RF is.
 %    'random'            uniform int16, full entropy, nothing for a drive to compress.
-%                        Conservative for a compressing filesystem, but pure noise
-%                        has a covariance with no dominant component, and EchoFrame's
-%                        eigen decomposition then fails intermittently, which aborts
-%                        MATLAB ("Eigen decomposition failed, info = N"). Use it only
-%                        when the data content is the question, and expect crashes.
+%                        Conservative for a compressing filesystem. Beamforming and PDI
+%                        take the same time as for tissue-like data.
 %
 %  The data does not change the GPU time measurably; all-zero data does, because
 %  untouched zero pages make the host-to-device copy look faster, and compresses.
@@ -110,6 +107,12 @@ ReceiveSpec.nRepeats       = nRepeats;
 ReceiveSpec.nTransmissions = nTX;
 ReceiveSpec.nBuffers       = cfg.nBuffers;
 TransmitSpec.steer         = ternary(nTX == 1, 0, linspace(-10, 10, nTX));
+% simulate_logo_rf built the transmit delays for its own three angles; the lookup tables
+% are sized from them, so they must describe this sequence or the GPU reads past them.
+TransmitSpec.transmitDelays = zeros(ProbeSpec.nElements, 1, nTX);
+for i = 1:nTX
+    TransmitSpec.transmitDelays(:, 1, i) = ProbeSpec.elementPosition(:, 1) * tand(TransmitSpec.steer(i)) / TransmitSpec.c0;
+end
 % The hardware time tags are on, as on a real system, and the period is what the
 % check expects between events.
 ReceiveSpec.hasTimeTags            = logical(cfg.hasTimeTags);
