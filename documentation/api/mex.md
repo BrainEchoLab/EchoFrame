@@ -27,7 +27,6 @@ fills in derived fields and casts each field to the type the converter expects.
 | `process_pdi_only` | `BF, saveFlag` | `PDI` |
 | `timings` | none | `timings` struct for the last `process` |
 | `storage_stats` | none | per-stream write instrumentation |
-| `time_tag_reset` | none | none |
 | `time_tag_report` | none | `report` struct for the last `process` |
 | `destroy` | none | none |
 
@@ -199,11 +198,6 @@ report = echoframe_mex('time_tag_report');
 | `timeTagTickSeconds` | seconds per tick; default `25e-6`, from the Verasonics Vantage User Manual, section 11.2 |
 
 The same tick length is used to decode the tags that are saved with the RF.
-
-Each ensemble is also compared with the previous one, and a long gap reports as
-`delayed`. After a pause whose gap is expected, such as a freeze, call
-`echoframe_mex('time_tag_reset')`: the next ensemble then has no predecessor and only
-that comparison is skipped.
 
 The check runs on the GPU, on the RF in device memory after the host-to-device
 copy, which is the data the beamformer reads, so a corruption during that copy shows

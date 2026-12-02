@@ -239,12 +239,6 @@ class EchoFrameCore {
     EchoFrameStorageStats getStorageStats() const;
 
     /**
-     * @brief Forgets the previous ensemble, so the next one is not compared
-     * with it. Call it after a pause, such as a freeze, whose gap is expected.
-     */
-    void resetTimeTagMonitor();
-
-    /**
      * @brief Returns the integrity report of the most recent process() call.
      * @return TimeTagReport, with checked false when
      * ReceiveSpec.hasTimeTags is not set.

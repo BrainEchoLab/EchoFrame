@@ -261,9 +261,6 @@ static void efMexDispatch(int nlhs, mxArray *plhs[], int nrhs,
         if (!ef_handle) mexErrMsgTxt("EchoFrame is not initialized.");
         if (nlhs != 1) mexErrMsgTxt("timings requires exactly one output.");
         plhs[0] = buildMatlabTimings(EchoFrameGetLastTimings(ef_handle));
-    } else if (command == "time_tag_reset") {
-        if (!ef_handle) mexErrMsgTxt("EchoFrame is not initialized.");
-        EchoFrameResetTimeTagMonitor(ef_handle);
     } else if (command == "time_tag_report") {
         if (!ef_handle) mexErrMsgTxt("EchoFrame is not initialized.");
         if (nlhs != 1)

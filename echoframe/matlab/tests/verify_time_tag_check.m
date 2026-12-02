@@ -223,22 +223,6 @@ pass = check('a single tag: corrupted', report.corrupted) && pass;
 pass = check('a single tag: found at that event', report.firstDisagreeingEvent == 76) && pass;
 pass = check('a single tag: the spread is the difference', report.maxChannelSpreadTicks == 9) && pass;
 
-%% After a pause the gap is not judged
-% A freeze stops the hardware, so the next ensemble starts long after the last one.
-% Resetting forgets the previous ensemble, and only that comparison is dropped.
-echoframe_mex('destroy');
-echoframe_mex('init', ReceiveSpec, initArgs{:});
-process_with(RF, nSamples, healthy_ticks(startTick, nEvents, nChannels, periodTicks));
-late = startTick + uint32(10 * ensembleTicks);
-report = process_with(RF, nSamples, healthy_ticks(late, nEvents, nChannels, periodTicks));
-pass = check('a long pause without a reset: delayed', report.delayed && report.hasPreviousEnsemble) && pass;
-echoframe_mex('time_tag_reset');
-report = process_with(RF, nSamples, healthy_ticks(late + uint32(30 * ensembleTicks), nEvents, nChannels, periodTicks));
-pass = check('after a reset: no previous ensemble, not delayed', ...
-             ~report.hasPreviousEnsemble && ~report.delayed && ~report.corrupted) && pass;
-report = process_with(RF, nSamples, healthy_ticks(late + uint32(31 * ensembleTicks), nEvents, nChannels, periodTicks));
-pass = check('the next ensemble is compared again', report.hasPreviousEnsemble && ~report.delayed) && pass;
-
 %% A different tick length
 % The same event period is half as many ticks, and the span in seconds follows.
 echoframe_mex('destroy');

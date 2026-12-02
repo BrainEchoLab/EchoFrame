@@ -146,15 +146,6 @@ EchoFrame::EchoFrameStorageStats EchoFrameGetStorageStats(
     EchoFrameHandle *handle);
 
 /**
- * @brief EchoFrameResetTimeTagMonitor forgets the previous ensemble, so the
- * next one is not compared with it. Call it after a pause whose gap is
- * expected.
- *
- * @param handle Handle to the EchoFrame object.
- */
-void EchoFrameResetTimeTagMonitor(EchoFrameHandle *handle);
-
-/**
  * @brief EchoFrameGetLastTimeTagReport returns the integrity report of the most
  * recent process() call.
  *
