@@ -23,6 +23,24 @@ question they answer is "can this configuration keep up with the transmit rate".
     `benchmark_echoframe.m` calls it to skip configurations that cannot run, and
     its `'plan'` mode is an interactive slider front-end for it.
 
+- **storage_endurance.m**
+  - Can this machine run this sequence, with storage on, for as long as a recording
+    lasts? A function of a configuration (a struct or a JSON file): it runs
+    `echoframe_mex('process')` back to back on random RF of the exact size of the
+    sequence, with the streams you choose written to disk, so GPU transfer,
+    beamforming, PDI and the writes are all in the measurement, through each OS's own
+    writer. It writes enough to leave the drive's cache behind, reports the rate per
+    interval and the settled rate, replays the measured times against the sequence's
+    period and the receive ring (`ring_replay.m`) with the DMA as a delay on when a
+    frame is usable, and returns a verdict (`sustainable`, `marginal`,
+    `not_sustainable` or `does_not_fit`) as a struct and, if asked, as JSON.
+    `benchmark_storage.m`'s endurance mode calls it.
+
+- **ring_replay.m**
+  - The arithmetic of the receive ring: given the time MATLAB took per ensemble, the
+    period, the DMA time and the ring depth, how many acquisitions would have found
+    every frame still held. Needs no GPU.
+
 - **benchmark_storage.m**
   - Times per-buffer disk-write latency through `echoframe_mex('process')` with
     `startStorage = true`; the `compare` mode also drives the older path, where
