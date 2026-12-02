@@ -1,5 +1,6 @@
 function [fits, info] = check_gpu_memory_fit(ReceiveSpec, ReconSpec, PDISpec)
 %CHECK_GPU_MEMORY_FIT  Estimate EchoFrame GPU memory usage against available VRAM.
+% The per-buffer arithmetic is in estimate_gpu_buffers.
 % Called by benchmark_echoframe.m (both the timing sweeps and its 'plan' mode).
 %
 %  [FITS, INFO] = CHECK_GPU_MEMORY_FIT(ReceiveSpec, ReconSpec, PDISpec)
@@ -18,32 +19,16 @@ function [fits, info] = check_gpu_memory_fit(ReceiveSpec, ReconSpec, PDISpec)
 
 SAFETY = 1.3; % 30% headroom for cuFFT workspace and transient allocations
 
-% --- Dimensions used by the estimator ---
-nFastTime = double(ReceiveSpec.nSamplesIQ);
-nChannels = double(ReceiveSpec.nChannels);
+% --- Per-buffer estimates, from estimate_gpu_buffers ---
+% It counts every buffer echoframe_mex('init') allocates on the device, and has
+% its own test. Dimensions the suggestions below need:
 nTX       = double(ReceiveSpec.nTransmissions);
 nRepeats  = double(ReceiveSpec.nRepeats);
-nSlowTime = nRepeats;
-
 nz = double(ReconSpec.nz);
 nx = double(ReconSpec.nx);
-
 BF2 = 8; % float2 = 8 bytes
-F4  = 4; % float  = 4 bytes
-I4  = 4; % int32  = 4 bytes
 
-% --- Per-buffer estimates (conservative upper bound) ---
-bd.rfPadded      = nFastTime * nTX * nSlowTime * nChannels * BF2;
-bd.rfFourier     = bd.rfPadded;
-bd.bf            = nz * nx * nRepeats * BF2;
-bd.delayIndices  = nFastTime * nChannels * nTX * I4;
-bd.interpWeights = nFastTime * nChannels * nTX * BF2;
-
-nEns = max(0, floor((nRepeats - double(PDISpec.ensembleSize)) / double(PDISpec.shiftSize)) + 1);
-bd.pdi         = nz * nx * nEns * F4;
-bd.covariance  = double(PDISpec.ensembleSize)^2 * F4;
-bd.cufftExtra  = round(bd.rfPadded * 0.1); % cuFFT plan workspace (rough)
-
+bd = estimate_gpu_buffers(ReceiveSpec, ReconSpec, PDISpec);
 info.breakdown = bd;
 estimate = sum(struct2array(bd));
 info.estimated_bytes = estimate * SAFETY;
@@ -63,13 +48,16 @@ if ~fits
     budget = info.available_bytes / SAFETY;
 
     switch dom
-        case {'rfPadded', 'rfFourier'}
-            other = estimate - bd.rfPadded - bd.rfFourier;
-            perTX = 2 * nFastTime * nSlowTime * nChannels * BF2;
+        case {'rfRaw', 'rfFormatted', 'rfPadded', 'rfFourier'}
+            % All four RF buffers grow with the number of transmissions.
+            rfBytes = bd.rfRaw + bd.rfFormatted + bd.rfPadded + bd.rfFourier;
+            other = estimate - rfBytes;
+            perTX = rfBytes / nTX;
             maxTX = max(0, floor((budget - other) / perTX));
             info.suggestions{end+1} = sprintf( ...
-                'Padded RF buffers dominate (2 x %.2f GB). Reduce nTransmissions to <= %d (current = %d).', ...
-                bd.rfPadded/1e9, maxTX, nTX);
+                ['RF buffers dominate (%.2f GB in four arrays). ' ...
+                 'Reduce nTransmissions to <= %d (current = %d).'], ...
+                rfBytes/1e9, maxTX, nTX);
         case 'bf'
             other = estimate - bd.bf;
             perRepeat = nz * nx * BF2;
@@ -77,10 +65,10 @@ if ~fits
             info.suggestions{end+1} = sprintf( ...
                 'BF buffer dominates (%.2f GB). Reduce nRepeats to <= %d (current = %d).', ...
                 bd.bf/1e9, maxRepeats, nRepeats);
-        case 'pdi'
+        case {'pdi', 'pdiScratch'}
             info.suggestions{end+1} = sprintf( ...
-                'PDI output dominates (%.2f GB). Reduce grid size (extraVoxelsX / extraVoxelsZ) or disable getPDI.', ...
-                bd.pdi/1e9);
+                'PDI buffers dominate (%.2f GB). Reduce grid size (extraVoxelsX / extraVoxelsZ) or disable getPDI.', ...
+                (bd.pdi + bd.pdiScratch)/1e9);
         otherwise
             info.suggestions{end+1} = sprintf( ...
                 'Buffer "%s" dominates (%.2f GB). Reduce associated dimensions.', ...
