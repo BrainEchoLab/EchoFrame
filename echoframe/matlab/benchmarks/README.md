@@ -23,6 +23,12 @@ question they answer is "can this configuration keep up with the transmit rate".
     `benchmark_echoframe.m` calls it to skip configurations that cannot run, and
     its `'plan'` mode is an interactive slider front-end for it.
 
+- **estimate_gpu_buffers.m**
+  - The arithmetic behind `check_gpu_memory_fit`: bytes of device memory per buffer
+    that `echoframe_mex('init')` allocates (raw and formatted RF, the two Fourier work
+    arrays, beamformed IQ, tables, PDI output and scratch, covariance). It needs no GPU
+    and is tested by `tests/verify_gpu_memory_estimate.m` against measured memory.
+
 - **benchmark_storage.m**
   - Times per-buffer disk-write latency through `echoframe_mex('process')` with
     `startStorage = true`; the `compare` mode also drives the older path, where
