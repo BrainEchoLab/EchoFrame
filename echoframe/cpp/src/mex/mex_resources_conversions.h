@@ -171,10 +171,13 @@ void validateFourierReconStruct(const mxArray *s);
  * FourierReconSpec.
  * @param fourierReconSpec Reference to the native FourierReconSpec structure to
  * populate.
+ * @param receiveSpec Native ReceiveSpec the lookup tables must match in size.
  * @param reconStruct Pointer to the MATLAB struct mxArray.
+ * @throws std::invalid_argument if a lookup table does not match the sequence.
  */
 void convertFourierReconSpecStructs(
-    Beamform::FourierReconSpec &fourierReconSpec, const mxArray *reconStruct);
+    Beamform::FourierReconSpec &fourierReconSpec,
+    const Beamform::ReceiveSpec &receiveSpec, const mxArray *reconStruct);
 
 /**
  * @brief Validates the fields and types of a MATLAB StorageSpec struct.
