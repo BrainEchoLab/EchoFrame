@@ -24,6 +24,8 @@
 #include <string>
 #include <vector>
 
+#include "../beamformer/fourier_imaging/fourier_table_validation.h"
+
 // Utility to check presence of a struct field
 static void validateField(matvar_t *s, const char *fld) {
     matvar_t *f = Mat_VarGetStructFieldByName(s, fld, 0);
@@ -262,6 +264,34 @@ void loadSpecsFromMat(const std::string &matFile, EchoframeResources &res) {
     P.ensembleSize = R.nRepeats;
 
     validateFourierMatStruct(Pm.get());
+
+    // Checked on the column-major MATLAB arrays, before they are reordered.
+    {
+        auto field = [&Pm](const char *name) {
+            return Mat_VarGetStructFieldByName(Pm.get(), name, 0);
+        };
+        auto count = [](matvar_t *v) {
+            size_t n = 1;
+            for (int k = 0; k < v->rank; ++k) n *= v->dims[k];
+            return n;
+        };
+        matvar_t *di = field("delayIndices");
+        matvar_t *iw = field("interpolationWeights");
+        if (di->class_type != MAT_C_INT32)
+            throw std::runtime_error("ReconSpec.delayIndices must be int32");
+        Beamform::FourierTableSizes sizes;
+        sizes.delayIndices = count(di);
+        sizes.interpolationWeights = count(iw);
+        sizes.frequencyAxis = count(field("frequencyAxis"));
+        sizes.planewaveDelays = count(field("planewaveDelays"));
+        sizes.tgcVector = count(field("tgcVector"));
+        Beamform::validateFourierTables(R, sizes,
+                                        static_cast<const int32_t *>(di->data));
+        Beamform::validateFourierTableDims("delayIndices", di->dims,
+                                           static_cast<size_t>(di->rank), R);
+        Beamform::validateFourierTableDims("interpolationWeights", iw->dims,
+                                           static_cast<size_t>(iw->rank), R);
+    }
 
     auto &F = res.fourierReconSpec;
 

@@ -73,8 +73,11 @@ bool isComplexSingle(const mxArray *array);
  * storage).
  * @param prhs Array of input mxArrays from MATLAB.
  * @param res Reference to the native EchoframeResources structure to populate.
+ * @param withFourierTables Read and check the Fourier lookup tables; the
+ * PDI-only pipeline does not use them.
  */
-void convertMexResources(const mxArray *prhs[], EchoframeResources &res);
+void convertMexResources(const mxArray *prhs[], EchoframeResources &res,
+                         bool withFourierTables = true);
 
 /**
  * @brief Converts MATLAB input arrays to native EchoFrame resources (with
@@ -82,18 +85,23 @@ void convertMexResources(const mxArray *prhs[], EchoframeResources &res);
  * @param prhs Array of input mxArrays from MATLAB.
  * @param nrhs Entries in prhs; 8 carries an RF storage spec, 7 does not.
  * @param res Reference to the native EchoframeResources structure to populate.
+ * @param withFourierTables Read and check the Fourier lookup tables; the
+ * PDI-only pipeline does not use them.
  */
 void convertMexResourcesWithStorage(const mxArray *prhs[], int nrhs,
-                                    EchoframeResources &res);
+                                    EchoframeResources &res,
+                                    bool withFourierTables = true);
 
 /**
  * @brief Converts MATLAB input arrays for re-initializing storage resources.
  * @param prhs Array of input mxArrays from MATLAB.
  * @param nrhs Entries in prhs; the RF storage spec is read only past
  * REINIT_INPUT_RFSTORE_POS, and RF storage is disabled without it.
- * @param res Reference to the native EchoframeResources structure to update.
+ * @param res Reference to the native EchoframeResources structure to update;
+ * left unchanged if the input is rejected.
  */
-void convertReinitStorage(const mxArray *prhs[], int nrhs, EchoframeResources &res);
+void convertReinitStorage(const mxArray *prhs[], int nrhs,
+                          EchoframeResources &res);
 
 /**
  * @brief Converts MATLAB input arrays for re-initializing experiment resources.
@@ -102,7 +110,8 @@ void convertReinitStorage(const mxArray *prhs[], int nrhs, EchoframeResources &r
  * REINIT_INPUT_RFSTORE_POS, and RF storage is disabled without it.
  * @param res Reference to the native EchoframeResources structure to update.
  */
-void convertReinitExperiment(const mxArray *prhs[], int nrhs, EchoframeResources &res);
+void convertReinitExperiment(const mxArray *prhs[], int nrhs,
+                             EchoframeResources &res);
 
 /**
  * @brief Validates the fields and types of a MATLAB ReceiveSpec struct.
@@ -171,10 +180,14 @@ void validateFourierReconStruct(const mxArray *s);
  * FourierReconSpec.
  * @param fourierReconSpec Reference to the native FourierReconSpec structure to
  * populate.
+ * @param receiveSpec Native ReceiveSpec the lookup tables must match in size.
  * @param reconStruct Pointer to the MATLAB struct mxArray.
+ * @throws std::invalid_argument if a lookup table does not match the
+ * sequence or holds an out-of-range delay index.
  */
 void convertFourierReconSpecStructs(
-    Beamform::FourierReconSpec &fourierReconSpec, const mxArray *reconStruct);
+    Beamform::FourierReconSpec &fourierReconSpec,
+    const Beamform::ReceiveSpec &receiveSpec, const mxArray *reconStruct);
 
 /**
  * @brief Validates the fields and types of a MATLAB StorageSpec struct.

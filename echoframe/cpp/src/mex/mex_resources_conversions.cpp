@@ -21,6 +21,9 @@
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <vector>
+
+#include "../beamformer/fourier_imaging/fourier_table_validation.h"
 
 namespace MexToNative {
 
@@ -62,7 +65,8 @@ void validateReceiveStruct(const mxArray *s) {
     checkField(s, "Fs", mxIsSingle, "single");
 }
 
-void convertMexResources(const mxArray *prhs[], EchoframeResources &res) {
+void convertMexResources(const mxArray *prhs[], EchoframeResources &res,
+                         bool withFourierTables) {
     // Initialization code for Receive, Recon, and PDI structs
     convertReceiveStruct(res.receiveSpec, prhs[INIT_INPUT_RCV_POS]);
     convertReconStruct(res.reconSpec, res.receiveSpec,
@@ -70,13 +74,15 @@ void convertMexResources(const mxArray *prhs[], EchoframeResources &res) {
     convertPDISpec(res.pdiSpec, res.receiveSpec, res.reconSpec,
                    prhs[INIT_INPUT_PDI_POS]);
 
-    convertFourierReconSpecStructs(res.fourierReconSpec,
-                                   prhs[INIT_INPUT_RECON_POS]);
+    if (withFourierTables)
+        convertFourierReconSpecStructs(res.fourierReconSpec, res.receiveSpec,
+                                       prhs[INIT_INPUT_RECON_POS]);
     disableStorageSpec(res.storageSpec);
 }
 
 void convertMexResourcesWithStorage(const mxArray *prhs[], int nrhs,
-                                    EchoframeResources &res) {
+                                    EchoframeResources &res,
+                                    bool withFourierTables) {
     // Initialization code for Receive, Recon, and PDI structs
     convertReceiveStruct(res.receiveSpec, prhs[INIT_INPUT_RCV_POS]);
     convertReconStruct(res.reconSpec, res.receiveSpec,
@@ -84,8 +90,9 @@ void convertMexResourcesWithStorage(const mxArray *prhs[], int nrhs,
     convertPDISpec(res.pdiSpec, res.receiveSpec, res.reconSpec,
                    prhs[INIT_INPUT_PDI_POS]);
 
-    convertFourierReconSpecStructs(res.fourierReconSpec,
-                                   prhs[INIT_INPUT_RECON_POS]);
+    if (withFourierTables)
+        convertFourierReconSpecStructs(res.fourierReconSpec, res.receiveSpec,
+                                       prhs[INIT_INPUT_RECON_POS]);
     // Storage initialization
     convertStorageStruct(res.bfStorageSpec, prhs[INIT_INPUT_BFSTORE_POS]);
     convertStorageStruct(res.pdiStorageSpec, prhs[INIT_INPUT_PDISTORE_POS]);
@@ -98,34 +105,39 @@ void convertMexResourcesWithStorage(const mxArray *prhs[], int nrhs,
     }
 }
 
-void convertReinitStorage(const mxArray *prhs[], int nrhs, EchoframeResources &res) {
-    // Initialization code for Receive, Recon, and PDI structs
-    convertStorageStruct(res.bfStorageSpec, prhs[REINIT_INPUT_BFSTORE_POS]);
-    convertStorageStruct(res.pdiStorageSpec, prhs[REINIT_INPUT_PDISTORE_POS]);
-    convertStorageStruct(res.rfTimeTagStorageSpec,
+void convertReinitStorage(const mxArray *prhs[], int nrhs,
+                          EchoframeResources &res) {
+    // Converted into a copy so that rejected input leaves the session's specs
+    // untouched.
+    EchoframeResources next = res;
+    convertStorageStruct(next.bfStorageSpec, prhs[REINIT_INPUT_BFSTORE_POS]);
+    convertStorageStruct(next.pdiStorageSpec, prhs[REINIT_INPUT_PDISTORE_POS]);
+    convertStorageStruct(next.rfTimeTagStorageSpec,
                          prhs[REINIT_INPUT_RFTIMETAGSTORE_POS]);
     if (nrhs > REINIT_INPUT_RFSTORE_POS) {
-        convertStorageStruct(res.storageSpec, prhs[REINIT_INPUT_RFSTORE_POS]);
+        convertStorageStruct(next.storageSpec, prhs[REINIT_INPUT_RFSTORE_POS]);
     } else {
-        disableStorageSpec(res.storageSpec);
+        disableStorageSpec(next.storageSpec);
     }
 
     // Re-initialize the Recon and PDI spec only if crop is enabled
-    if (res.bfStorageSpec.crop) {
-        convertReconStruct(res.reconSpec, res.receiveSpec,
+    if (next.bfStorageSpec.crop) {
+        convertReconStruct(next.reconSpec, next.receiveSpec,
                            prhs[REINIT_INPUT_RECON_POS]);
-        convertFourierReconSpecStructs(res.fourierReconSpec,
+        convertFourierReconSpecStructs(next.fourierReconSpec, next.receiveSpec,
                                        prhs[REINIT_INPUT_RECON_POS]);
     }
-    if (res.pdiStorageSpec.crop) {
-        convertReconStruct(res.reconSpec, res.receiveSpec,
+    if (next.pdiStorageSpec.crop) {
+        convertReconStruct(next.reconSpec, next.receiveSpec,
                            prhs[REINIT_INPUT_RECON_POS]);
-        convertPDISpec(res.pdiSpec, res.receiveSpec, res.reconSpec,
+        convertPDISpec(next.pdiSpec, next.receiveSpec, next.reconSpec,
                        prhs[REINIT_INPUT_PDISPEC_POS]);
     }
+    res = next;
 }
 
-void convertReinitExperiment(const mxArray *prhs[], int nrhs, EchoframeResources &res) {
+void convertReinitExperiment(const mxArray *prhs[], int nrhs,
+                             EchoframeResources &res) {
     // Initialization code for Receive, Recon, and PDI structs
     convertStorageStruct(res.bfStorageSpec, prhs[REINIT_INPUT_BFSTORE_POS]);
     convertStorageStruct(res.pdiStorageSpec, prhs[REINIT_INPUT_PDISTORE_POS]);
@@ -241,9 +253,9 @@ void convertPDISpec(PDI::PDISpec &pdiSpec,
     // Optional lower (noise) threshold: default 0 when the field is absent, so
     // specs / ScanParameters.mat written before this field still init.
     const mxArray *lowerField = mxGetField(pdiStruct, 0, "lowerThreshold");
-    pdiSpec.lowerThreshold =
-        (lowerField && mxIsSingle(lowerField)) ? mxGetSingles(lowerField)[0]
-                                               : 0.0f;
+    pdiSpec.lowerThreshold = (lowerField && mxIsSingle(lowerField))
+                                 ? mxGetSingles(lowerField)[0]
+                                 : 0.0f;
     pdiSpec.shiftSize = mxGetInt32s(mxGetField(pdiStruct, 0, "shiftSize"))[0];
     pdiSpec.cropPDI = mxGetLogicals(mxGetField(pdiStruct, 0, "cropPDI"))[0];
 
@@ -272,9 +284,40 @@ void validateFourierReconStruct(const mxArray *s) {
     checkField(s, "tgcVector", mxIsSingle, "single array");
 }
 
+static Beamform::FourierTableSizes fourierTableSizes(
+    const mxArray *reconStruct) {
+    auto count = [reconStruct](const char *name) {
+        return static_cast<size_t>(
+            mxGetNumberOfElements(mxGetField(reconStruct, 0, name)));
+    };
+    Beamform::FourierTableSizes sizes;
+    sizes.delayIndices = count("delayIndices");
+    sizes.interpolationWeights = count("interpolationWeights");
+    sizes.frequencyAxis = count("frequencyAxis");
+    sizes.planewaveDelays = count("planewaveDelays");
+    sizes.tgcVector = count("tgcVector");
+    return sizes;
+}
+
+static void checkTableDims(const mxArray *reconStruct, const char *name,
+                           const Beamform::ReceiveSpec &receiveSpec) {
+    const mxArray *table = mxGetField(reconStruct, 0, name);
+    const mwSize *mxDims = mxGetDimensions(table);
+    const std::vector<size_t> dims(mxDims,
+                                   mxDims + mxGetNumberOfDimensions(table));
+    Beamform::validateFourierTableDims(name, dims.data(), dims.size(),
+                                       receiveSpec);
+}
+
 void convertFourierReconSpecStructs(
-    Beamform::FourierReconSpec &fourierReconSpec, const mxArray *reconStruct) {
+    Beamform::FourierReconSpec &fourierReconSpec,
+    const Beamform::ReceiveSpec &receiveSpec, const mxArray *reconStruct) {
     validateFourierReconStruct(reconStruct);
+    Beamform::validateFourierTables(
+        receiveSpec, fourierTableSizes(reconStruct),
+        mxGetInt32s(mxGetField(reconStruct, 0, "delayIndices")));
+    checkTableDims(reconStruct, "delayIndices", receiveSpec);
+    checkTableDims(reconStruct, "interpolationWeights", receiveSpec);
     fourierReconSpec.delayIndices =
         mxGetInt32s(mxGetField(reconStruct, 0, "delayIndices"));
     fourierReconSpec.interpolationWeights =
