@@ -1,10 +1,10 @@
 name: MATLAB tests
 
-# Runs the one harness that needs neither a GPU nor the compiled MEX:
-# echoframe/matlab/tests/verify_batch_loading_headless.m. It checks batch_loading
-# against known synthetic data by direct array comparison, sweeping the memory
-# budget across every window regime, so it exercises real logic rather than just
-# importing the code.
+# Runs the harnesses that need neither a GPU nor the compiled MEX, the
+# echoframe/matlab/tests/verify_*_headless.m scripts. verify_batch_loading_headless,
+# for example, checks batch_loading against known synthetic data by direct array
+# comparison, sweeping the memory budget across every window regime, so it
+# exercises real logic rather than just importing the code.
 #
 # The other verify_* harnesses need a CUDA GPU *and* an elevated session (the
 # storage Handler acquires SeManageVolumePrivilege at init), so they cannot run
@@ -57,6 +57,7 @@ jobs:
             addpath(genpath(fullfile(getenv('ECHOFRAME_PATH'), 'echoframe', 'matlab')));
             verify_core_headless
             verify_batch_loading_headless
+            verify_ring_replay_headless
 
       # checkcode is a linter, not a test: report findings without failing the build.
       - name: Lint the MATLAB library (report only)

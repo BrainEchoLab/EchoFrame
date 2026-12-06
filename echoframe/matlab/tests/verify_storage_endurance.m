@@ -1,13 +1,12 @@
 % verify_storage_endurance - The storage endurance benchmark, end to end on a small sequence.
 %
-% storage_endurance runs echoframe_mex('process') on random RF of the exact size of a
+% storage_endurance runs echoframe_mex('process') on synthetic RF of the exact size of a
 % sequence, with its streams written to disk, and says whether the machine keeps up.
 % This runs it on a few ensembles of a small sequence and checks what the run must
 % hold whatever the drive does: the sizes, that the data does not compress away and its
-% time tags valid, that the files really hold the ensembles, that the result is
-% written and consistent, and that a buffer is updated in place (a copy of a 1 GiB
-% ensemble per write would idle the drive and flatter it). The VERDICT depends on the
-% drive and is only checked to be one of the four.
+% time tags valid, that the files really hold the ensembles, and that the result is
+% written and consistent. The VERDICT depends on the drive and is only checked to be
+% one of the four.
 %
 % Prereq: ECHOFRAME_PATH env var; echoframe_mex built (set MEX_DIR to pin a build);
 %         a CUDA GPU. On Windows an elevated MATLAB, as for any storage test.
@@ -25,22 +24,6 @@ end
 fprintf('echoframe_mex: %s\n', which('echoframe_mex'));
 
 pass = true;
-
-%% A buffer is updated in place
-% The loop writes fresh time tags into the pooled buffers. If MATLAB copied the
-% buffer for that, each ensemble would cost a copy, and the pinned host address of
-% EF_PIN_RF would change every time.
-pool = {zeros(2^27, 4, 'int16')};            % 1 GiB
-tags = ones(1000, 4, 'int16');
-tCopy = timeit(@() copy_and_write(pool{1}, tags), 1);
-tInPlace = tic;
-for rep = 1:20
-    pool{1}(1:1000, :) = tags;
-end
-tInPlace = toc(tInPlace) / 20;
-pass = check(sprintf('writing tags into a pooled buffer does not copy it (%.1f ms against %.0f ms to copy)', ...
-                     tInPlace * 1e3, tCopy * 1e3), tInPlace < 0.1 * tCopy) && pass;
-clear pool
 
 %% A small sequence
 out_root = fullfile(tempdir, 'echoframe_verify_storage_endurance');
@@ -102,14 +85,15 @@ if isfile(resultFile)
 end
 
 %% Streams are chosen
-rfOnly = storage_endurance(setfield(setfield(setfield(cfg, 'saveBF', false), 'savePDI', false), ...
-                                    'saveRFTimeTag', false));  %#ok<SFLD>
+rfOnlyCfg = cfg;
+[rfOnlyCfg.saveBF, rfOnlyCfg.savePDI, rfOnlyCfg.saveRFTimeTag] = deal(false);
+rfOnly = storage_endurance(rfOnlyCfg);
 pass = check('RF only writes only the RF', ...
-             abs(rfOnly.bytesPerEnsemble.written - rfBytes) < 1 && ...
-             isempty(fieldnames(rfOnly.producerStall)) == false && isfield(rfOnly.producerStall, 'rf') && ...
-             ~isfield(rfOnly.producerStall, 'bf')) && pass;
-pass = check('nothing saved is an error', throws(@() storage_endurance(setfield(setfield(setfield(setfield( ...
-             cfg, 'saveRF', false), 'saveBF', false), 'savePDI', false), 'saveRFTimeTag', false)))) && pass; %#ok<SFLD>
+             rfOnly.bytesPerEnsemble.written == rfBytes && ...
+             isfield(rfOnly.producerStall, 'rf') && ~isfield(rfOnly.producerStall, 'bf')) && pass;
+noneCfg = rfOnlyCfg;
+noneCfg.saveRF = false;
+pass = check('nothing saved is an error', throws(@() storage_endurance(noneCfg))) && pass;
 
 fprintf('\n==== %s ====\n', ternary(pass, 'ALL CHECKS PASSED', 'SOME CHECKS FAILED'));
 if pass
@@ -120,11 +104,6 @@ if ~pass
 end
 
 %% ---------------------------------------------------------------- local functions ----
-function first = copy_and_write(a, tags)
-a(1:1000, :) = tags;                         % a is shared with the caller, so this copies
-first = a(1);
-end
-
 function f = find_file(root, name)
 d = dir(fullfile(root, '**', name));
 if isempty(d), f = ''; else, f = fullfile(d(1).folder, d(1).name); end

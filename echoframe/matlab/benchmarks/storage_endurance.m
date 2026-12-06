@@ -1,71 +1,64 @@
 function result = storage_endurance(cfg)
-%STORAGE_ENDURANCE  Can this machine run this sequence, with storage on, for as long as a recording lasts?
+%STORAGE_ENDURANCE  Can this computer process and save this sequence fast enough, for a whole recording?
 %
-%  RESULT = STORAGE_ENDURANCE(CFG) runs echoframe_mex('process') back to back on
-%  random RF of the exact size of the sequence in CFG, with the streams in CFG saved
-%  to disk, and reports whether the whole pipeline -- GPU transfer, beamforming,
-%  PDI and the writes -- keeps up with the sequence's period, and for how long.
-%  CFG is a struct, or the path of a JSON file holding one.
+%  RESULT = STORAGE_ENDURANCE(CFG) runs the real echoframe_mex('process') back to back
+%  on synthetic RF of the size of the sequence in CFG, saving the chosen streams to
+%  disk, and reports whether processing plus writing keeps up with the rate at which
+%  the hardware acquires. CFG is a struct, or the path of a JSON file holding one.
 %
-%  WHY IT IS LONG. An SSD absorbs writes into a fast cache and reports its burst
-%  rate for as long as the cache lasts, tens to hundreds of GiB on a big drive. A
-%  short run measures the cache. The run writes ENDURANCEGIB, clamped to half the
-%  free space, and the settled rate is that of the last SETTLETAIL of it.
+%  The run is long on purpose. An SSD first absorbs writes into a fast cache, tens to
+%  hundreds of GiB on a big drive, so a short run measures the cache. The run writes
+%  ENDURANCEGIB (at most half the free space) and the "settled" rate is measured over
+%  its last SETTLETAIL fraction.
 %
-%  WHAT THE DATA IS. Of the exact size of the sequence, in a small pool of distinct
-%  buffers that is cycled (generating a fresh buffer between writes would leave the
-%  drive idle for seconds and flatter it). The first two samples of every event hold
-%  valid, continuous time tags, so the time-tag check and its storage run as they do
-%  in acquisition. Two models, cfg.dataModel:
+%  The RF comes from a small pool of buffers that is reused, so generating data never
+%  leaves the drive idle. Valid hardware time tags are written into every event, so the
+%  MEX's time-tag check runs as in acquisition. cfg.dataModel picks the content:
 %
-%    'tissue' (default)  a static scatterer pattern, modulated slowly, plus noise: a
-%                        low-rank ensemble with one dominant component, as real fUSI
-%                        RF is.
-%    'random'            uniform int16, full entropy, nothing for a drive to compress.
-%                        Conservative for a compressing filesystem. Beamforming and PDI
-%                        take the same time as for tissue-like data.
+%    'tissue' (default)  a fixed scatterer pattern, slowly modulated over the repeats,
+%                        plus noise: structured like real RF.
+%    'random'            uniform noise in [-rfAmplitude, rfAmplitude - 1]; with
+%                        rfAmplitude = 32768 it cannot be compressed at all.
 %
-%  The data does not change the GPU time measurably; all-zero data does, because
-%  untouched zero pages make the host-to-device copy look faster, and compresses.
-%  The compression the drive could find is reported in result.rfCompressionRatio.
+%  The content does not change the GPU time; it only matters on a drive or filesystem
+%  that compresses, and result.rfCompressionRatio says how much it could.
 %
-%  WHAT IT CANNOT SEE. The hardware DMAs the RF into the host while this runs, which
-%  competes for memory bandwidth, and it is not reproduced. The DMA is modelled as a
-%  delay on when a frame can be used (see RING_REPLAY), not as processing time.
+%  Not reproduced: the Verasonics DMA into host memory, which competes for memory
+%  bandwidth. RING_REPLAY models it only as a delay before a frame can be processed.
 %
 %  Required fields of CFG:
-%    nSamples          stored RF samples per channel per TX/RX event
+%    nSamples          stored RF samples per channel per TX/RX event (even)
 %    nTransmissions    plane-wave angles per ensemble
 %    nRepeats          ensemble size
-%    txrxPeriodUs      time between TX/RX events [us], an integer
+%    txrxPeriodUs      time between TX/RX events [us], an integer of at least 10
 %
 %  Optional fields (default):
 %    nChannels (128), samplingMode ('BS100BW'), soundSpeed (1510),
 %    extraVoxelsX (128), extraVoxelsZ (0),
-%    saveRF, saveBF, savePDI, saveRFTimeTag (all true),
-%    nBuffers (4)          receive ring depth, also the RF write queue depth,
-%    dmaGiBPerS (6)        DMA bandwidth of the Verasonics link [GiB/s],
-%    preallocate (false), pinRF (true), slotRings (true)   as in effusive (slotRings can
-%                          also be [BF PDI timetag]),
-%    enduranceGiB (400), maxBuffers (Inf), poolSize (3), settleTail (0.33),
-%    dataModel ('tissue'), rfAmplitude (2000)  the scatterer amplitude, or for 'random'
-%                          the RF is uniform in [-A, A-1] (use 32768 for full entropy),
-%                          noiseStd (40)       of the 'tissue' model,
-%    hasTimeTags (true)    plant tags and let the MEX check them,
+%    saveRF, saveBF, savePDI, saveRFTimeTag (all true)   streams to save,
+%    nBuffers (4)        receive buffers on the Verasonics side, also the RF write queue
+%                        depth,
+%    dmaGiBPerS (6)      bandwidth of the Verasonics-to-host link [GiB/s],
+%    preallocate (false), pinRF (true)   as in effusive,
+%    slotRings (true)    one flag, or three for [BF PDI timetag], as in effusive,
+%    enduranceGiB (400), maxBuffers (Inf)   how much to write, in GiB and in ensembles,
+%    poolSize (3), settleTail (0.33),
+%    dataModel ('tissue'), rfAmplitude (2000), noiseStd (40, 'tissue' only),
+%    hasTimeTags (true)  let the MEX check the time tags,
 %    reportEvery (8), outputDir (under echoframe_data_root), keepFiles (false),
-%    resultFile ('')       write the result there as JSON, quiet (false).
+%    resultFile ('')     also write the result there as JSON, quiet (false).
 %
-%  Needs a CUDA GPU and echoframe_mex, and on Windows an elevated MATLAB, as any
-%  script that writes a recording does.
+%  Needs a CUDA GPU and echoframe_mex, and on Windows an elevated MATLAB.
 %
 %  RESULT.verdict is one of
-%    'sustainable'      the drive settles at 1.25x the rate needed or more, and the
-%                       replay of the settled times never overruns the ring,
-%    'marginal'         it keeps up with less than 25% to spare, or the ring is full,
-%    'not_sustainable'  it settles below the rate needed, or the replay overruns,
+%    'sustainable'      the settled rate is at least 1.25x the rate needed, and the
+%                       buffers would never have overflowed,
+%    'marginal'         it keeps up with less than 25% to spare, or needs every buffer,
+%    'not_sustainable'  the settled rate is below the rate needed, or the buffers
+%                       would have overflowed,
 %    'does_not_fit'     it was behind from the first interval.
 %
-%  The 25% is a judgement, not a measurement.
+%  The 25% margin is a judgement call, not a measurement.
 %
 %  See also RING_REPLAY, BENCHMARK_STORAGE, CHECK_GPU_MEMORY_FIT.
 
@@ -116,6 +109,9 @@ end
 % The hardware time tags are on, as on a real system, and the period is what the
 % check expects between events.
 ReceiveSpec.hasTimeTags            = logical(cfg.hasTimeTags);
+% The Verasonics tick (Vantage User Manual, section 11.2), shared by the planted tags
+% and the MEX check.
+ReceiveSpec.timeTagTickSeconds     = 25e-6;
 ReceiveSpec.transmitReceiveTimeMus = double(cfg.txrxPeriodUs);
 
 ReconSpec.bfDataType        = 'complex single';
@@ -164,6 +160,9 @@ cfgOut = fullfile(cfg.outputDir, 'endurance');
 if ~exist(cfgOut, 'dir'), mkdir(cfgOut); end
 freeBytes = query_free_bytes(cfgOut);
 nBuf = min(floor(min(cfg.enduranceGiB * G, freeBytes / 2) / bytes.written), cfg.maxBuffers);
+if cfg.maxBuffers < 4
+    error('storage_endurance:badMaxBuffers', 'cfg.maxBuffers must be at least 4.');
+end
 if nBuf < 4
     error('storage_endurance:noRoom', ...
           ['An ensemble writes %.0f MiB and only %.1f GiB is free at %s, so an ' ...
@@ -193,16 +192,16 @@ ExperimentSpec.numberOfPDIsExperiment = nBuf;
 [BFStorageSpec, PDIStorageSpec, RFTimeTagStorageSpec, RFStorageSpec] = ...
     init_storage('init', StorageSpec, ReceiveSpec, ReconSpec, PDISpec, ...
                  ExperimentSpec, TransmitSpec, ProbeSpec);
-[ProbeSpec, TransmitSpec, ReceiveSpec, ReconSpec, PDISpec] = ...
+[~, ~, ReceiveSpec, ReconSpec, PDISpec] = ...
     echoframe_validate_structs(ProbeSpec, TransmitSpec, ReceiveSpec, ReconSpec, PDISpec);
 
 restore = set_environment(cfg); %#ok<NASGU>
 echoframe_mex('init', ReceiveSpec, ReconSpec, PDISpec, ...
               BFStorageSpec, PDIStorageSpec, RFTimeTagStorageSpec, RFStorageSpec);
-cleanup = onCleanup(@() release_mex()); %#ok<NASGU>
+cleanup = onCleanup(@() release_mex());
 
 %% The data
-emit('  generating %d distinct random RF buffers of %.0f MiB...\n', cfg.poolSize, bytes.rf / C);
+emit('  generating %d distinct ''%s'' RF buffers of %.0f MiB...\n', cfg.poolSize, cfg.dataModel, bytes.rf / C);
 pool = cell(1, cfg.poolSize);
 tGen = tic;
 rng(20260101, 'twister');
@@ -211,7 +210,7 @@ for p = 1:cfg.poolSize
 end
 emit('  generated in %.1f s\n', toc(tGen));
 compressionRatio = deflate_ratio(pool{1}(1:min(end, 2^21), 1:min(end, 2)));
-periodTicks = cfg.txrxPeriodUs / cfg.tickMicroseconds;
+periodTicks = cfg.txrxPeriodUs * 1e-6 / ReceiveSpec.timeTagTickSeconds;
 tagRows = (0:nEvents - 1)' * cfg.nSamples + 1;
 
 %% The run
@@ -219,7 +218,7 @@ emit('\n  %8s %10s %12s %12s %10s\n', 'ensembles', 'written', 'interval', 'cumul
 emit('  %8s %10s %12s %12s %10s\n', '', 'GiB', 'MiB/s', 'MiB/s', '');
 
 service  = zeros(nBuf, 1);
-stage    = nan(nBuf, 1);
+stage    = zeros(nBuf, 1);
 ttChecked = 0; ttCorrupted = 0; ttDelayed = 0;
 intervals = struct('ensemble', {}, 'writtenGiB', {}, 'intervalMiBs', {}, 'cumulativeMiBs', {}, 'ok', {});
 procS = 0; markS = 0; markAt = 0;
@@ -239,16 +238,12 @@ for k = 1:nBuf
     procS = procS + service(k);
     markS = markS + service(k);
 
-    try
-        T = echoframe_mex('timings');
-        stage(k) = T.total;
-        rep = echoframe_mex('time_tag_report');
-        ttChecked   = ttChecked + double(rep.checked);
-        ttCorrupted = ttCorrupted + double(rep.corrupted);
-        ttDelayed   = ttDelayed + double(rep.delayed);
-    catch
-        % A MEX without the timings or the time-tag report. The run is unaffected.
-    end
+    T = echoframe_mex('timings');
+    stage(k) = T.total;
+    rep = echoframe_mex('time_tag_report');
+    ttChecked   = ttChecked + double(rep.checked);
+    ttCorrupted = ttCorrupted + double(rep.corrupted);
+    ttDelayed   = ttDelayed + double(rep.delayed);
 
     if mod(k, cfg.reportEvery) == 0 || k == nBuf
         spanMiBs = (k - markAt) * bytes.written / C / max(markS, eps);
@@ -283,8 +278,11 @@ tailN      = numel(tailService);
 settledMiBs = tailN * bytes.written / C / max(sum(tailService), eps);
 margin     = settledMiBs / needMiBs;
 
+% The RF is written straight from the receive buffer, so a buffer stays held until its
+% write completes. The MEX only notices a completed write at the next process() call,
+% so the measured latency is an upper bound and the replay errs on the cautious side.
 writeS = 0;
-if cfg.saveRF && isfield(wstats, 'rf')
+if cfg.saveRF
     writeS = max(0, wstats.rf.latencyMeanMs) / 1e3;
 end
 replayTail = ring_replay(tailService, writeS, periodS, dmaS, cfg.nBuffers);
@@ -347,8 +345,7 @@ result.ensembles = nBuf;
 result.writtenGiB = nBuf * bytes.written / G;
 result.intervals = intervals;
 result.serviceMs = service * 1e3;
-result.pipelineMs = struct('median', median(stage(~isnan(stage))) * 1e3, ...
-    'p99', percentile_of(stage(~isnan(stage)), 99) * 1e3);
+result.pipelineMs = struct('median', median(stage) * 1e3, 'max', max(stage) * 1e3);
 result.replay = struct('settled', replayTail, 'all', replayAll, 'writeLatencyS', writeS);
 result.dma = struct('bandwidthGiBPerS', cfg.dmaGiBPerS, 'secondsPerEnsemble', dmaS, ...
     'utilization', dmaUtil);
@@ -361,6 +358,9 @@ result.system = struct('matlab', version('-release'), 'computer', computer, ...
 
 if ~isempty(cfg.resultFile)
     fid = fopen(cfg.resultFile, 'w');
+    if fid < 0
+        error('storage_endurance:resultFile', 'Cannot write the result to %s.', cfg.resultFile);
+    end
     fwrite(fid, jsonencode(result, 'PrettyPrint', true));
     fclose(fid);
     emit('  result written to %s\n', cfg.resultFile);
@@ -396,11 +396,12 @@ defaults = struct('nChannels', 128, 'samplingMode', 'BS100BW', 'soundSpeed', 151
     'preallocate', false, 'pinRF', true, 'slotRings', true, 'enduranceGiB', 400, ...
     'maxBuffers', Inf, 'poolSize', 3, 'settleTail', 0.33, 'reportEvery', 8, ...
     'outputDir', '', 'keepFiles', false, 'resultFile', '', 'quiet', false, ...
-    'tickMicroseconds', 25, 'dataModel', 'tissue', 'rfAmplitude', 2000, ...
+    'dataModel', 'tissue', 'rfAmplitude', 2000, ...
     'noiseStd', 40, 'hasTimeTags', true);
 names = fieldnames(defaults);
 for k = 1:numel(names)
-    if ~isfield(cfg, names{k}) || isempty(cfg.(names{k})) && ~ischar(defaults.(names{k}))
+    % An empty char is a value ('' for outputDir and resultFile), not a missing field.
+    if ~isfield(cfg, names{k}) || (isempty(cfg.(names{k})) && ~ischar(defaults.(names{k})))
         cfg.(names{k}) = defaults.(names{k});
     end
 end
@@ -479,7 +480,10 @@ function restore = set_environment(cfg)
 % test are the writes of acquisition. Restored afterwards.
 names = {'EF_PIN_RF', 'EF_STORAGE_SLOT_RINGS_BF', 'EF_STORAGE_SLOT_RINGS_PDI', ...
          'EF_STORAGE_SLOT_RINGS_TIMETAG'};
-rings = repmat(logical(cfg.slotRings(:))', 1, 3);          % one flag, or one per stream
+if ~any(numel(cfg.slotRings) == [1, 3])
+    error('storage_endurance:badSlotRings', 'cfg.slotRings must be one flag or three [BF PDI timetag].');
+end
+rings = logical(cfg.slotRings(:))' & true(1, 3);
 values = {char('0' + cfg.pinRF), char('0' + rings(1)), char('0' + rings(2)), ...
           char('0' + rings(3))};
 previous = cell(size(names));
@@ -488,15 +492,6 @@ for k = 1:numel(names)
     setenv(names{k}, values{k});
 end
 restore = onCleanup(@() cellfun(@setenv, names, previous));
-end
-
-
-function p = percentile_of(x, pct)
-if isempty(x), p = NaN; return; end
-x = sort(x(:));
-pos = 1 + (numel(x) - 1) * pct / 100;
-lo = floor(pos); hi = ceil(pos);
-p = x(lo) + (pos - lo) * (x(hi) - x(lo));
 end
 
 

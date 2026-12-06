@@ -31,7 +31,7 @@
 %                win-rate, and each trial's median (to show run-to-run spread).
 %   'endurance'  can this machine run this sequence, with storage on, for as long
 %                as a recording lasts? Runs storage_endurance on the sequence in
-%                ENDURANCE_CONFIG: random RF of its exact size through the real
+%                ENDURANCE_CONFIG: synthetic RF of its exact size through the real
 %                process() with the streams written, ENDURANCE_GB of it, reporting
 %                the rate PER INTERVAL, the frames before it falls behind, and a
 %                verdict. This is the mode to run before planning a recording. The
