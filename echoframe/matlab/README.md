@@ -83,7 +83,7 @@ The fields below are the public API consumed by `echoframe_mex`. Any field marke
 | `nBuffers`             | `int32`   | Number of host buffers.                                           |
 | `hasTimeTags`          | `logical` | *Optional.* The first two samples of every event hold a Verasonics time tag. Absent ⇒ `false`. When `true`, every ensemble is checked against the tags (see `time_tag_report` in the MEX API). Leave it off for RF without tags, such as simulated data. |
 | `transmitReceiveTimeMus` | `double` | *Optional.* Time between TX/RX events in microseconds, the `timeToNextAcq` the sequence uses. Sets the expected step of the time tags; absent ⇒ checks against an expected time are skipped. |
-| `timeTagTickSeconds`   | `double`  | *Optional.* Seconds per time-tag tick. Absent ⇒ `25e-6`, from the Verasonics Vantage User Manual, section 11.2. |
+| `timeTagTickMus`       | `double`  | *Optional.* Microseconds per time-tag tick. Absent ⇒ `25`, from the Verasonics Vantage User Manual, section 11.2. |
 
 ### ReconSpec
 

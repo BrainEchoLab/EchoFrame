@@ -243,8 +243,9 @@ void loadSpecsFromMat(const std::string &matFile, EchoframeResources &res) {
     // stored in microseconds, as the sequence's timeToNextAcq.
     if (hasField(Rm.get(), "hasTimeTags"))
         R.hasTimeTags = scalar<int>(Rm.get(), "hasTimeTags") != 0;
-    if (hasField(Rm.get(), "timeTagTickSeconds"))
-        R.timeTagTickSeconds = scalar<double>(Rm.get(), "timeTagTickSeconds");
+    if (hasField(Rm.get(), "timeTagTickMus"))
+        R.timeTagTickSeconds =
+            1e-6 * scalar<double>(Rm.get(), "timeTagTickMus");
     if (hasField(Rm.get(), "transmitReceiveTimeMus"))
         R.eventPeriodSeconds =
             1e-6 * scalar<double>(Rm.get(), "transmitReceiveTimeMus");

@@ -16,7 +16,7 @@ function [ProbeSpec, TransmitSpec, ReceiveSpec, ReconSpec, PDISpec] = echoframe_
 %  this pass is for.
 %
 %  ReceiveSpec may also carry optional fields, cast when present: hasTimeTags
-%  (logical), timeTagTickSeconds (double, default 25e-6) and
+%  (logical), timeTagTickMus (double, default 25) and
 %  transmitReceiveTimeMus (double). They describe the hardware time tags in the
 %  RF, and when hasTimeTags is true every ensemble is checked against them.
 %
@@ -105,7 +105,7 @@ ReceiveSpec = validate_and_cast(ReceiveSpec, expectedReceiveSpecFields, 'Receive
 % without tags, such as simulated data.
 optionalReceiveSpecFields = {
     'hasTimeTags', 'logical';
-    'timeTagTickSeconds', 'double';
+    'timeTagTickMus', 'double';
     'transmitReceiveTimeMus', 'double'
     };
 for i = 1:size(optionalReceiveSpecFields, 1)

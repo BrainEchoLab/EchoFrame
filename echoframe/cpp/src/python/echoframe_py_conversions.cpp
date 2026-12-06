@@ -68,9 +68,10 @@ static ReceiveSpec to_receive(const py::dict &d) {
     // Optional: describe the hardware time tags in the RF.
     if (d.contains("hasTimeTags"))
         r.hasTimeTags = d["hasTimeTags"].cast<bool>();
-    if (d.contains("timeTagTickSeconds"))
-        r.timeTagTickSeconds = scalar_or_first<double>(d["timeTagTickSeconds"],
-                                                       "timeTagTickSeconds");
+    if (d.contains("timeTagTickMus"))
+        r.timeTagTickSeconds =
+            1e-6 *
+            scalar_or_first<double>(d["timeTagTickMus"], "timeTagTickMus");
     if (d.contains("transmitReceiveTimeMus"))
         r.eventPeriodSeconds =
             1e-6 * scalar_or_first<double>(d["transmitReceiveTimeMus"],
