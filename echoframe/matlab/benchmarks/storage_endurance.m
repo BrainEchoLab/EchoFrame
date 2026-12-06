@@ -104,7 +104,7 @@ end
 ReceiveSpec.hasTimeTags            = logical(cfg.hasTimeTags);
 % The Verasonics tick (Vantage User Manual, section 11.2), shared by the planted tags
 % and the MEX check.
-ReceiveSpec.timeTagTickSeconds     = 25e-6;
+ReceiveSpec.timeTagTickMus         = 25;
 ReceiveSpec.transmitReceiveTimeMus = double(cfg.txrxPeriodUs);
 
 ReconSpec.bfDataType        = 'complex single';
@@ -202,7 +202,7 @@ for p = 1:cfg.poolSize
     pool{p} = make_rf(cfg, nEvents);
 end
 emit('  generated in %.1f s\n', toc(tGen));
-periodTicks = cfg.txrxPeriodUs * 1e-6 / ReceiveSpec.timeTagTickSeconds;
+periodTicks = cfg.txrxPeriodUs / ReceiveSpec.timeTagTickMus;
 tagRows = (0:nEvents - 1)' * cfg.nSamples + 1;
 
 %% The run
