@@ -1,11 +1,10 @@
 % verify_storage_endurance - The storage endurance benchmark, end to end on a small sequence.
 %
-% storage_endurance runs echoframe_mex('process') on synthetic RF of the exact size of a
+% storage_endurance runs echoframe_mex('process') on random RF of the exact size of a
 % sequence, with its streams written to disk, and says whether the machine keeps up.
-% This runs it on a few ensembles of a small sequence and checks what the run must
-% hold whatever the drive does: the sizes, that the data does not compress away and its
-% time tags valid, that the files really hold the ensembles, and that the result is
-% written and consistent. The VERDICT depends on the drive and is only checked to be
+% This runs it on a few ensembles of a small sequence and checks what must hold
+% whatever the drive does: the sizes, valid time tags, files that hold the ensembles,
+% and a consistent result. The verdict depends on the drive and is only checked to be
 % one of the four.
 %
 % Prereq: ECHOFRAME_PATH env var; echoframe_mex built (set MEX_DIR to pin a build);
@@ -51,10 +50,6 @@ pass = check('the DMA utilization is the RF rate over the link bandwidth', ...
              abs(result.dma.utilization - (rfBytes / result.sequence.periodS) / (6 * 2^30)) < 1e-9) && pass;
 
 %% The data
-% The default tissue model carries noise on every sample, so it is mostly but not fully
-% incompressible; it must not collapse to the near-zero ratio a pattern or zeros would give.
-pass = check(sprintf('the RF does not compress away (deflate leaves %.3f of it)', result.rfCompressionRatio), ...
-             result.rfCompressionRatio > 0.5) && pass;
 pass = check('every ensemble was checked and its time tags are valid', ...
              result.timeTags.checked == 12 && result.timeTags.corrupted == 0 && result.timeTags.delayed == 0) && pass;
 

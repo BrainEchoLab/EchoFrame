@@ -31,7 +31,7 @@
 %                win-rate, and each trial's median (to show run-to-run spread).
 %   'endurance'  can this machine run this sequence, with storage on, for as long
 %                as a recording lasts? Runs storage_endurance on the sequence in
-%                ENDURANCE_CONFIG: synthetic RF of its exact size through the real
+%                ENDURANCE_CONFIG: random RF of its exact size through the real
 %                process() with the streams written, ENDURANCE_GB of it, reporting
 %                the rate PER INTERVAL, the frames before it falls behind, and a
 %                verdict. This is the mode to run before planning a recording. The
@@ -533,22 +533,6 @@ end
 end
 
 
-function bytes = query_free_bytes(target_path)
-%QUERY_FREE_BYTES  Usable bytes on the volume holding TARGET_PATH.
-% Same java.io.File approach echoframe_disk_monitor uses; walks up to the
-% nearest folder that exists, since the config subfolder may not be there yet.
-check_path = char(target_path);
-while ~isempty(check_path) && ~isfolder(check_path)
-    parent = fileparts(check_path);
-    if strcmp(parent, check_path), break; end
-    check_path = parent;
-end
-if isempty(check_path) || ~isfolder(check_path)
-    check_path = pwd;
-end
-bytes = double(java.io.File(check_path).getUsableSpace());
-end
-
 function result = empty_result()
 result.label              = '';
 result.axis               = '';
@@ -876,39 +860,4 @@ lo   = floor(idx);
 hi   = ceil(idx);
 frac = idx - lo;
 q    = x(lo) * (1 - frac) + x(hi) * frac;
-end
-
-function release_mex()
-%RELEASE_MEX  Close the storage files, then drop the module.
-%
-% Order matters and `clear mex` alone is not enough. echoframe_mex calls
-% mexLock, so clearing does not unload it and the storage handles stay open --
-% every local_rmdir that followed a bare `clear mex` failed, warned, and left
-% the row's files behind. They accumulate: 76 GB had built up in tempdir here
-% before anyone looked, on a drive whose free space is exactly what the
-% endurance question turns on.
-%
-% 'destroy' is what closes the files. Guarded because a row that never got as
-% far as initialising has nothing to destroy, and throwing here would lose the
-% results the caller is about to write.
-try
-    echoframe_mex('destroy');
-catch
-    % Not initialised, or already gone. Either way there is nothing holding a
-    % file open, which is all this needs to be true.
-end
-clear mex
-end
-
-
-function local_rmdir(p)
-% Best-effort recursive remove: retries briefly, then warns instead of erroring.
-if ~exist(p, 'dir'), return; end
-msg = '';
-for attempt = 1:5
-    [ok, msg] = rmdir(p, 's');
-    if ok, return; end
-    pause(0.3);
-end
-warning('benchmark_storage:cleanup', 'Could not remove %s (%s).', p, strtrim(msg));
 end
