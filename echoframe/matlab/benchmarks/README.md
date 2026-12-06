@@ -26,7 +26,7 @@ question they answer is "can this configuration keep up with the transmit rate".
 - **storage_endurance.m**
   - Can this computer process and save this sequence fast enough, for a whole
     recording? Give it a sequence (a struct or a JSON file). It runs the real
-    `echoframe_mex('process')` on synthetic RF of that size, saves the chosen streams,
+    `echoframe_mex('process')` on random RF of that size, saves the chosen streams,
     and writes enough (400 GiB by default) to get past the SSD's fast cache. It
     reports the write rate over time and returns a verdict (`sustainable`,
     `marginal`, `not_sustainable` or `does_not_fit`), optionally as JSON.

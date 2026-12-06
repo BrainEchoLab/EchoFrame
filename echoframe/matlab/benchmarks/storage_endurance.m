@@ -2,7 +2,7 @@ function result = storage_endurance(cfg)
 %STORAGE_ENDURANCE  Can this computer process and save this sequence fast enough, for a whole recording?
 %
 %  RESULT = STORAGE_ENDURANCE(CFG) runs the real echoframe_mex('process') back to back
-%  on synthetic RF of the size of the sequence in CFG, saving the chosen streams to
+%  on random RF of the size of the sequence in CFG, saving the chosen streams to
 %  disk, and reports whether processing plus writing keeps up with the rate at which
 %  the hardware acquires. CFG is a struct, or the path of a JSON file holding one.
 %
@@ -13,15 +13,9 @@ function result = storage_endurance(cfg)
 %
 %  The RF comes from a small pool of buffers that is reused, so generating data never
 %  leaves the drive idle. Valid hardware time tags are written into every event, so the
-%  MEX's time-tag check runs as in acquisition. cfg.dataModel picks the content:
-%
-%    'tissue' (default)  a fixed scatterer pattern, slowly modulated over the repeats,
-%                        plus noise: structured like real RF.
-%    'random'            uniform noise in [-rfAmplitude, rfAmplitude - 1]; with
-%                        rfAmplitude = 32768 it cannot be compressed at all.
-%
-%  The content does not change the GPU time; it only matters on a drive or filesystem
-%  that compresses, and result.rfCompressionRatio says how much it could.
+%  MEX's time-tag check runs as in acquisition. The rest is full-range uniform noise:
+%  the content does not change the GPU time, and noise cannot be compressed, so a
+%  compressing drive or filesystem is measured at its worst.
 %
 %  Not reproduced: the Verasonics DMA into host memory, which competes for memory
 %  bandwidth. RING_REPLAY models it only as a delay before a frame can be processed.
@@ -43,7 +37,6 @@ function result = storage_endurance(cfg)
 %    slotRings (true)    one flag, or three for [BF PDI timetag], as in effusive,
 %    enduranceGiB (400), maxBuffers (Inf)   how much to write, in GiB and in ensembles,
 %    poolSize (3), settleTail (0.33),
-%    dataModel ('tissue'), rfAmplitude (2000), noiseStd (40, 'tissue' only),
 %    hasTimeTags (true)  let the MEX check the time tags,
 %    reportEvery (8), outputDir (under echoframe_data_root), keepFiles (false),
 %    resultFile ('')     also write the result there as JSON, quiet (false).
@@ -201,7 +194,7 @@ echoframe_mex('init', ReceiveSpec, ReconSpec, PDISpec, ...
 cleanup = onCleanup(@() release_mex());
 
 %% The data
-emit('  generating %d distinct ''%s'' RF buffers of %.0f MiB...\n', cfg.poolSize, cfg.dataModel, bytes.rf / C);
+emit('  generating %d distinct random RF buffers of %.0f MiB...\n', cfg.poolSize, bytes.rf / C);
 pool = cell(1, cfg.poolSize);
 tGen = tic;
 rng(20260101, 'twister');
@@ -209,7 +202,6 @@ for p = 1:cfg.poolSize
     pool{p} = make_rf(cfg, nEvents);
 end
 emit('  generated in %.1f s\n', toc(tGen));
-compressionRatio = deflate_ratio(pool{1}(1:min(end, 2^21), 1:min(end, 2)));
 periodTicks = cfg.txrxPeriodUs * 1e-6 / ReceiveSpec.timeTagTickSeconds;
 tagRows = (0:nEvents - 1)' * cfg.nSamples + 1;
 
@@ -350,7 +342,6 @@ result.replay = struct('settled', replayTail, 'all', replayAll, 'writeLatencyS',
 result.dma = struct('bandwidthGiBPerS', cfg.dmaGiBPerS, 'secondsPerEnsemble', dmaS, ...
     'utilization', dmaUtil);
 result.timeTags = struct('checked', ttChecked, 'corrupted', ttCorrupted, 'delayed', ttDelayed);
-result.rfCompressionRatio = compressionRatio;
 result.producerStall = stall_summary(wstats);
 result.freeGiBBefore = freeBytes / G;
 result.system = struct('matlab', version('-release'), 'computer', computer, ...
@@ -396,8 +387,7 @@ defaults = struct('nChannels', 128, 'samplingMode', 'BS100BW', 'soundSpeed', 151
     'preallocate', false, 'pinRF', true, 'slotRings', true, 'enduranceGiB', 400, ...
     'maxBuffers', Inf, 'poolSize', 3, 'settleTail', 0.33, 'reportEvery', 8, ...
     'outputDir', '', 'keepFiles', false, 'resultFile', '', 'quiet', false, ...
-    'dataModel', 'tissue', 'rfAmplitude', 2000, ...
-    'noiseStd', 40, 'hasTimeTags', true);
+    'hasTimeTags', true);
 names = fieldnames(defaults);
 for k = 1:numel(names)
     % An empty char is a value ('' for outputDir and resultFile), not a missing field.
@@ -425,27 +415,10 @@ function RF = make_rf(cfg, nEvents)
 nSamples = cfg.nSamples;
 nChannels = cfg.nChannels;
 RF = zeros(nEvents * nSamples, nChannels, 'int16');
-switch cfg.dataModel
-    case 'random'
-        A = cfg.rfAmplitude;
-        for e0 = 1:64:nEvents
-            n = min(64, nEvents - e0 + 1);
-            RF((e0 - 1) * nSamples + (1:n * nSamples), :) = ...
-                randi([-A, A - 1], n * nSamples, nChannels, 'int16');
-        end
-    case 'tissue'
-        % The same scatterers in every event of the ensemble, modulated slowly over
-        % the repeats like a pulsating vessel, plus noise. A fresh pattern for each
-        % buffer, so no two buffers of the pool share bytes.
-        base = cfg.rfAmplitude * randn(nSamples, nChannels, 'single');
-        for e = 0:nEvents - 1
-            repeat = floor(e / cfg.nTransmissions);
-            m = 1 + 0.05 * sin(2 * pi * repeat / 25);
-            RF(e * nSamples + (1:nSamples), :) = ...
-                int16(base * m + cfg.noiseStd * randn(nSamples, nChannels, 'single'));
-        end
-    otherwise
-        error('storage_endurance:badModel', 'cfg.dataModel must be ''tissue'' or ''random''.');
+for e0 = 1:64:nEvents
+    n = min(64, nEvents - e0 + 1);
+    RF((e0 - 1) * nSamples + (1:n * nSamples), :) = ...
+        randi([-32768, 32767], n * nSamples, nChannels, 'int16');
 end
 end
 
@@ -458,20 +431,6 @@ g = firstEvent + (0:nEvents - 1)';
 ticks = mod(floor(g * periodTicks), 2^32);
 lo = repmat(typecast(uint16(mod(ticks, 65536)), 'int16'), 1, nChannels);
 hi = repmat(typecast(uint16(floor(ticks / 65536)), 'int16'), 1, nChannels);
-end
-
-
-function ratio = deflate_ratio(x)
-% Fraction of its size that a fast deflate leaves of a sample. About 1 means the data
-% has nothing to compress.
-bytes = typecast(x(:), 'int8');
-d = java.util.zip.Deflater(1);
-d.setInput(bytes);
-d.finish();
-buf = zeros(numel(bytes) + 1024, 1, 'int8');
-n = d.deflate(buf);
-d.end();
-ratio = double(n) / numel(bytes);
 end
 
 
@@ -537,45 +496,4 @@ end
 
 function out = ternary(cond, a, b)
 if cond, out = a; else, out = b; end
-end
-
-
-function bytes = query_free_bytes(target_path)
-% Usable bytes on the volume holding TARGET_PATH, from the nearest folder that exists.
-check_path = char(target_path);
-while ~isempty(check_path) && ~isfolder(check_path)
-    parent = fileparts(check_path);
-    if strcmp(parent, check_path), break; end
-    check_path = parent;
-end
-if isempty(check_path) || ~isfolder(check_path)
-    check_path = pwd;
-end
-bytes = double(java.io.File(check_path).getUsableSpace());
-end
-
-
-function release_mex()
-% Close the storage files, then drop the module. `clear mex` alone is not enough:
-% echoframe_mex calls mexLock, so the storage handles stay open and the files cannot
-% be removed. 'destroy' is what closes them, and it is guarded because a run that never
-% got as far as initialising has nothing to destroy.
-try
-    echoframe_mex('destroy');
-catch
-end
-clear mex
-end
-
-
-function local_rmdir(p)
-% Best-effort recursive remove: retries briefly, then warns instead of erroring.
-if ~exist(p, 'dir'), return; end
-msg = '';
-for attempt = 1:5
-    [ok, msg] = rmdir(p, 's');
-    if ok, return; end
-    pause(0.3);
-end
-warning('storage_endurance:cleanup', 'Could not remove %s (%s).', p, strtrim(msg));
 end
