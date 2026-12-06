@@ -296,13 +296,14 @@ static void efMexDispatch(int nlhs, mxArray *plhs[], int nrhs,
                 "4 (without storage) arguments.");
         // Convert MATLAB structs into native EF structures:
         if (nrhs == 4) {
-            MexToNative::convertMexResources(prhs, res);
+            MexToNative::convertMexResources(prhs, res, false);
             useStorage = false;
             resetRFStorage();
             if (Storage::logAtLeast(Storage::kLogNormal))
                 std::cout << "Using default storage" << std::endl;
         } else {
-            MexToNative::convertMexResourcesWithStorage(prhs, nrhs, res);
+            MexToNative::convertMexResourcesWithStorage(prhs, nrhs, res,
+                                                        false);
             useStorage = true;
             reinitRFStorage(res.storageSpec);
         }

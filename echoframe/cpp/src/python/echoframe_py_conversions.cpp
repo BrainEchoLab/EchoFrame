@@ -23,7 +23,8 @@
 
 #include "../../libs/Storage/src/storage/storage_spec.h"
 #include "../beamformer/echoframe_resources_bundle.h"  // ReceiveSpec, ReconSpec
-#include "../efcore/echoframe_ci_interface.h"          // EchoframeResources
+#include "../beamformer/fourier_imaging/fourier_table_validation.h"
+#include "../efcore/echoframe_ci_interface.h"  // EchoframeResources
 
 namespace py = pybind11;
 using namespace Beamform;   // for ReceiveSpec, ReconSpec
@@ -108,7 +109,8 @@ static ReconSpec to_recon(const py::dict &d, const ReceiveSpec &rs) {
 }
 
 /* ───────────── Fourier-Imaging specific parameters ─────────────────────── */
-static Beamform::FourierReconSpec to_fourier_spec(const py::dict &src) {
+static Beamform::FourierReconSpec to_fourier_spec(const py::dict &src,
+                                                  const ReceiveSpec &rs) {
     Beamform::FourierReconSpec f;
 
     /* delay indices (int32) */
@@ -120,16 +122,23 @@ static Beamform::FourierReconSpec to_fourier_spec(const py::dict &src) {
     auto w_np =
         src["interpolationWeights"].cast<py::array_t<std::complex<float>>>();
 
+    auto fa = src["frequencyAxis"].cast<py::array_t<float>>();
+    auto pd = src["planewaveDelays"].cast<py::array_t<float>>();
+    auto tg = src["tgcVector"].cast<py::array_t<float>>();
+
+    Beamform::FourierTableSizes sizes;
+    sizes.delayIndices = static_cast<size_t>(di.size());
+    sizes.interpolationWeights = static_cast<size_t>(w_np.size());
+    sizes.frequencyAxis = static_cast<size_t>(fa.size());
+    sizes.planewaveDelays = static_cast<size_t>(pd.size());
+    sizes.tgcVector = static_cast<size_t>(tg.size());
+    Beamform::validateFourierTables(rs, sizes, di.data());
+
     std::size_t n = w_np.size();
     float2 *buf = new float2[n];  // own a copy
     std::memcpy(buf, w_np.data(), n * sizeof(std::complex<float>));
 
     f.interpolationWeights = buf;  // *** assign pointer ***
-
-    /* 1-D float vectors */
-    auto fa = src["frequencyAxis"].cast<py::array_t<float>>();
-    auto pd = src["planewaveDelays"].cast<py::array_t<float>>();
-    auto tg = src["tgcVector"].cast<py::array_t<float>>();
 
     f.frequencyAxis = const_cast<float *>(fa.data());
     f.planewaveDelays = const_cast<float *>(pd.data());
@@ -163,7 +172,7 @@ static EchoframeResources make_resources(const py::dict &recv,
     res.reconSpec = to_recon(recon, res.receiveSpec);
     res.pdiSpec = to_pdi(pdi, res.reconSpec);
 
-    res.fourierReconSpec = to_fourier_spec(recon);
+    res.fourierReconSpec = to_fourier_spec(recon, res.receiveSpec);
 
     /*  disable storage for offline   */
     res.bfStorageSpec.save = false;
