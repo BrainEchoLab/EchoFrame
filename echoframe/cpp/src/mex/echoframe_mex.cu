@@ -34,6 +34,7 @@ static Storage::StorageSpec rf_storage_spec{};
 static mxArray *buildMatlabTimings(const EchoFrame::EchoFrameTimings &timings);
 static mxArray *buildStorageStats(
     const EchoFrame::EchoFrameStorageStats &core);
+static mxArray *buildTimeTagReport(const EchoFrame::TimeTagReport &report);
 
 // RF is never staged into buffers of ours. Copying each frame cost a whole RF
 // frame per slot -- about 50 ms on the clinic protocol, which put the loop over
@@ -260,6 +261,11 @@ static void efMexDispatch(int nlhs, mxArray *plhs[], int nrhs,
         if (!ef_handle) mexErrMsgTxt("EchoFrame is not initialized.");
         if (nlhs != 1) mexErrMsgTxt("timings requires exactly one output.");
         plhs[0] = buildMatlabTimings(EchoFrameGetLastTimings(ef_handle));
+    } else if (command == "time_tag_report") {
+        if (!ef_handle) mexErrMsgTxt("EchoFrame is not initialized.");
+        if (nlhs != 1)
+            mexErrMsgTxt("time_tag_report requires exactly one output.");
+        plhs[0] = buildTimeTagReport(EchoFrameGetLastTimeTagReport(ef_handle));
     } else if (command == "storage_stats") {
         if (!ef_handle) mexErrMsgTxt("EchoFrame is not initialized.");
         if (nlhs != 1) mexErrMsgTxt("storage_stats requires exactly one output.");
@@ -400,6 +406,75 @@ bufferType_t *mxGetBuffer(const mxArray *mxBuffer) {
             "implemented\n");
 
     return buffer;
+}
+
+// A report field holding a count or an index, as a MATLAB double.
+static mxArray *countField(int64_t value) {
+    return mxCreateDoubleScalar(static_cast<double>(value));
+}
+
+// The integrity report of the most recent process call as a MATLAB struct.
+static mxArray *buildTimeTagReport(const EchoFrame::TimeTagReport &report) {
+    const char *fields[] = {"checked",
+                            "corrupted",
+                            "delayed",
+                            "nEventsChecked",
+                            "nChannelDisagreements",
+                            "firstDisagreeingEvent",
+                            "maxChannelSpreadTicks",
+                            "maxSpanDifferenceTicks",
+                            "firstTagSeconds",
+                            "lastTagSeconds",
+                            "spanSeconds",
+                            "spanErrorSeconds",
+                            "minStepTicks",
+                            "minStepEvent",
+                            "maxStepTicks",
+                            "maxStepEvent",
+                            "maxStepErrorSeconds",
+                            "hasPreviousEnsemble",
+                            "gapSeconds",
+                            "gapErrorSeconds",
+                            "elapsedMs"};
+    mxArray *output = mxCreateStructMatrix(1, 1, 21, fields);
+    mxSetField(output, 0, "checked", mxCreateLogicalScalar(report.checked));
+    mxSetField(output, 0, "corrupted", mxCreateLogicalScalar(report.corrupted));
+    mxSetField(output, 0, "delayed", mxCreateLogicalScalar(report.delayed));
+    mxSetField(output, 0, "nEventsChecked", countField(report.nEventsChecked));
+    mxSetField(output, 0, "nChannelDisagreements",
+               countField(report.nChannelDisagreements));
+    // Zero-based index of the event, or -1 when none disagrees.
+    mxSetField(output, 0, "firstDisagreeingEvent",
+               countField(report.firstDisagreeingEvent));
+    mxSetField(output, 0, "maxChannelSpreadTicks",
+               mxCreateDoubleScalar(report.maxChannelSpreadTicks));
+    mxSetField(output, 0, "maxSpanDifferenceTicks",
+               mxCreateDoubleScalar(report.maxSpanDifferenceTicks));
+    mxSetField(output, 0, "firstTagSeconds",
+               mxCreateDoubleScalar(report.firstTagSeconds));
+    mxSetField(output, 0, "lastTagSeconds",
+               mxCreateDoubleScalar(report.lastTagSeconds));
+    mxSetField(output, 0, "spanSeconds",
+               mxCreateDoubleScalar(report.spanSeconds));
+    mxSetField(output, 0, "spanErrorSeconds",
+               mxCreateDoubleScalar(report.spanErrorSeconds));
+    // Steps between consecutive events, with the zero-based event before each.
+    mxSetField(output, 0, "minStepTicks",
+               mxCreateDoubleScalar(report.minStepTicks));
+    mxSetField(output, 0, "minStepEvent", countField(report.minStepEvent));
+    mxSetField(output, 0, "maxStepTicks",
+               mxCreateDoubleScalar(report.maxStepTicks));
+    mxSetField(output, 0, "maxStepEvent", countField(report.maxStepEvent));
+    mxSetField(output, 0, "maxStepErrorSeconds",
+               mxCreateDoubleScalar(report.maxStepErrorSeconds));
+    mxSetField(output, 0, "hasPreviousEnsemble",
+               mxCreateLogicalScalar(report.hasPreviousEnsemble));
+    mxSetField(output, 0, "gapSeconds",
+               mxCreateDoubleScalar(report.gapSeconds));
+    mxSetField(output, 0, "gapErrorSeconds",
+               mxCreateDoubleScalar(report.gapErrorSeconds));
+    mxSetField(output, 0, "elapsedMs", mxCreateDoubleScalar(report.elapsedMs));
+    return output;
 }
 
 // Build the MATLAB timing struct for the most recent process call.

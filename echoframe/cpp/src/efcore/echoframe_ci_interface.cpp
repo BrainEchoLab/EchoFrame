@@ -81,3 +81,8 @@ EchoFrame::EchoFrameStorageStats EchoFrameGetStorageStats(
     EchoFrameHandle *handle) {
     return handle->core.getStorageStats();
 }
+
+EchoFrame::TimeTagReport EchoFrameGetLastTimeTagReport(
+    EchoFrameHandle *handle) {
+    return handle->core.getLastTimeTagReport();
+}

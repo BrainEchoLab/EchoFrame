@@ -23,6 +23,20 @@ question they answer is "can this configuration keep up with the transmit rate".
     `benchmark_echoframe.m` calls it to skip configurations that cannot run, and
     its `'plan'` mode is an interactive slider front-end for it.
 
+- **storage_endurance.m**
+  - Can this computer process and save this sequence fast enough, for a whole
+    recording? Give it a sequence (a struct or a JSON file). It runs the real
+    `echoframe_mex('process')` on random RF of that size, saves the chosen streams,
+    and writes enough (400 GiB by default) to get past the SSD's fast cache. It
+    reports the write rate over time and returns a verdict (`sustainable`,
+    `marginal`, `not_sustainable` or `does_not_fit`), optionally as JSON.
+    `benchmark_storage.m`'s endurance mode calls it.
+
+- **ring_replay.m**
+  - Used by `storage_endurance.m`. Given the measured time per ensemble, it replays
+    the acquisition timeline and counts how often the Verasonics receive buffers
+    would have overflowed, and how many buffers would have been enough. Needs no GPU.
+
 - **benchmark_storage.m**
   - Times per-buffer disk-write latency through `echoframe_mex('process')` with
     `startStorage = true`; the `compare` mode also drives the older path, where

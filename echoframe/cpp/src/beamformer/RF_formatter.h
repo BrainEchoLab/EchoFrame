@@ -252,6 +252,12 @@ class RFFormatter {
     }
 
     /**
+     * @brief Get pointer to the raw RF data on the device, as last transferred.
+     * @return rfType_t* Device pointer to the raw RF data.
+     */
+    const rfType_t *getRawRF() const { return d_rfRaw; }
+
+    /**
      * @brief Get pointer to formatted RF data on device.
      * @return bfType_t* Device pointer to formatted RF data.
      */

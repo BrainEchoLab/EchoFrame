@@ -145,10 +145,15 @@ endif()
 # --------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
-# add the new host-only file
+# Sources with no CUDA in them.
+set(EF_HOST_ONLY_SOURCES
+    efcore/time_tag_check.cpp
+)
+
 set(EF_CORE_CUDA_SOURCES
     efcore/echoframe_core.cu
     efcore/echoframe_ci_interface.cpp
+    efcore/time_tag_check_gpu.cu
     pdi/pdi_class.cu
     pdi/pdi_kernels.cu
     beamformer/beamformer_kernels.cu
@@ -199,6 +204,42 @@ set_target_properties(echoframe_core PROPERTIES
   CUDA_STANDARD_REQUIRED ON
   CUDA_RESOLVE_DEVICE_SYMBOLS ON
 )
+# ──────────────────────────────────────────────────────────────────────────────
+# Self-checks and benchmarks that need neither a GPU nor MATLAB
+# ──────────────────────────────────────────────────────────────────────────────
+option(EF_BUILD_CHECKS "Build the self-checks and benchmarks for the time-tag check" ON)
+if (EF_BUILD_CHECKS)
+    include(CTest)
+
+    # The verdicts on synthetic ensembles. Needs neither a GPU nor MATLAB.
+    add_executable(time_tag_check_test
+        efcore/tests/time_tag_check_test.cpp
+        efcore/time_tag_check.cpp)
+    target_include_directories(time_tag_check_test
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/efcore)
+    add_test(NAME time_tag_check_test COMMAND time_tag_check_test)
+
+    # The kernel against a CPU reference, and its timing. Both need a CUDA GPU.
+    foreach(check time_tag_check_gpu_test time_tag_check_gpu_bench)
+        if (check STREQUAL "time_tag_check_gpu_test")
+            set(check_dir tests)
+        else()
+            set(check_dir benchmarks)
+        endif()
+        add_executable(${check}
+            efcore/${check_dir}/${check}.cu
+            efcore/time_tag_check_gpu.cu
+            efcore/time_tag_check.cpp)
+        target_include_directories(${check}
+            PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/efcore)
+        target_link_libraries(${check} PRIVATE CUDA::cudart)
+        set_target_properties(${check} PROPERTIES
+            CUDA_STANDARD 17
+            CUDA_STANDARD_REQUIRED ON)
+    endforeach()
+    add_test(NAME time_tag_check_gpu_test COMMAND time_tag_check_gpu_test)
+endif()
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Stand-alone CLI (echoframe_cli)  ← NEW
 # ──────────────────────────────────────────────────────────────────────────────
