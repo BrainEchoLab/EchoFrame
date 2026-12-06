@@ -195,7 +195,7 @@ report = echoframe_mex('time_tag_report');
 |-------|---------|
 | `hasTimeTags` | the RF carries Verasonics time tags; default `false` (for example, simulated RF has none) |
 | `transmitReceiveTimeMus` | time between TX/RX events in microseconds; absent skips every check against an expected time, and channel agreement and backward steps are still checked |
-| `timeTagTickSeconds` | seconds per tick; default `25e-6`, from the Verasonics Vantage User Manual, section 11.2 |
+| `timeTagTickMus` | microseconds per tick; default `25`, from the Verasonics Vantage User Manual, section 11.2 |
 
 The same tick length is used to decode the tags that are saved with the RF.
 

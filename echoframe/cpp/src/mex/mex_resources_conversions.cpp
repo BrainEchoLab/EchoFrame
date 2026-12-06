@@ -82,10 +82,9 @@ void validateReceiveStruct(const mxArray *s) {
     if (hasTags && !mxIsLogical(hasTags)) {
         throw std::invalid_argument("Field 'hasTimeTags' must be logical.");
     }
-    const mxArray *tick = optionalRealScalar(s, "timeTagTickSeconds");
+    const mxArray *tick = optionalRealScalar(s, "timeTagTickMus");
     if (tick && !(mxGetScalar(tick) > 0.0)) {
-        throw std::invalid_argument(
-            "Field 'timeTagTickSeconds' must be positive.");
+        throw std::invalid_argument("Field 'timeTagTickMus' must be positive.");
     }
     const mxArray *period = optionalRealScalar(s, "transmitReceiveTimeMus");
     if (period && !(mxGetScalar(period) >= 0.0)) {
@@ -194,8 +193,8 @@ void convertReceiveStruct(Beamform::ReceiveSpec &receiveSpec,
     // microseconds, so it is the value the hardware actually used.
     const mxArray *hasTags = mxGetField(receiveStruct, 0, "hasTimeTags");
     receiveSpec.hasTimeTags = hasTags && mxGetScalar(hasTags) != 0.0;
-    const mxArray *tick = mxGetField(receiveStruct, 0, "timeTagTickSeconds");
-    if (tick) receiveSpec.timeTagTickSeconds = mxGetScalar(tick);
+    const mxArray *tick = mxGetField(receiveStruct, 0, "timeTagTickMus");
+    if (tick) receiveSpec.timeTagTickSeconds = mxGetScalar(tick) * 1e-6;
     const mxArray *period =
         mxGetField(receiveStruct, 0, "transmitReceiveTimeMus");
     if (period) receiveSpec.eventPeriodSeconds = mxGetScalar(period) * 1e-6;

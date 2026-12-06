@@ -6,7 +6,7 @@
 %
 %   ReceiveSpec.hasTimeTags            logical, the RF carries tags (default false)
 %   ReceiveSpec.transmitReceiveTimeMus event period in us, the expected step
-%   ReceiveSpec.timeTagTickSeconds     tick length (default 25e-6)
+%   ReceiveSpec.timeTagTickMus         tick length in us (default 25)
 %   report = echoframe_mex('time_tag_report')   result of the last process() call
 %
 % This plants synthetic tags in a simulated RF buffer and checks the verdicts:
@@ -114,9 +114,9 @@ pass = check('hasTimeTags that is not logical is rejected, naming the field', ..
              errors_naming(@() echoframe_mex('init', bad, initArgs{:}), 'hasTimeTags')) && pass;
 bad = ReceiveSpec;
 bad.hasTimeTags = true;
-bad.timeTagTickSeconds = -1;
-pass = check('a negative timeTagTickSeconds is rejected, naming the field', ...
-             errors_naming(@() echoframe_mex('init', bad, initArgs{:}), 'timeTagTickSeconds')) && pass;
+bad.timeTagTickMus = -1;
+pass = check('a negative timeTagTickMus is rejected, naming the field', ...
+             errors_naming(@() echoframe_mex('init', bad, initArgs{:}), 'timeTagTickMus')) && pass;
 bad = ReceiveSpec;
 bad.hasTimeTags = true;
 bad.transmitReceiveTimeMus = -5;
@@ -226,7 +226,7 @@ pass = check('a single tag: the spread is the difference', report.maxChannelSpre
 %% A different tick length
 % The same event period is half as many ticks, and the span in seconds follows.
 echoframe_mex('destroy');
-ReceiveSpec.timeTagTickSeconds = 2 * tickSeconds;
+ReceiveSpec.timeTagTickMus = 2 * tickSeconds * 1e6;
 echoframe_mex('init', ReceiveSpec, initArgs{:});
 report = process_with(RF, nSamples, healthy_ticks(startTick, nEvents, nChannels, periodTicks / 2));
 pass = check('a doubled tick with half the ticks per event is healthy', ...

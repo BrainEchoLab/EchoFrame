@@ -71,7 +71,7 @@ _EXPECTED = {
 _OPTIONAL = {
     "ReceiveSpec": [
         ("hasTimeTags",            LOGICAL),
-        ("timeTagTickSeconds",     DOUBLE),
+        ("timeTagTickMus",         DOUBLE),
         ("transmitReceiveTimeMus", DOUBLE),
     ],
 }
