@@ -4,8 +4,8 @@
  * @brief MATLAB .mat File Resource Loader
  * @details This file implements functions to load EchoFrame scan and processing
  * specifications from a MATLAB .mat file using the matio library. It provides
- * utilities for extracting scalar, vector, and string fields, converting MATLAB
- * arrays to C++ row-major order, and populating EchoFrame resource structures
+ * utilities for extracting scalar, vector, and string fields, and populating
+ * EchoFrame resource structures
  * for batch or offline processing.
  * @version 0.1
  * @date 2025-06-23
@@ -150,54 +150,29 @@ static std::string str(matvar_t *s, const char *fld) {
     return out;
 }
 
-/* ---------------------------------------------------------------
-   Convert MATLAB column-major buffer  →  row-major (C-order) index
-   idxR = Σ  i_k * StrR[k]       with   StrR[k] = Π_{j>k} dims[j]
-   ---------------------------------------------------------------*/
-static size_t col2row(size_t idxC, const size_t *dims, size_t rank) {
-    size_t idxR = 0, strideR = 1;
-
-    for (size_t k = rank; k-- > 0;) {
-        size_t i_k = idxC % dims[k];
-        idxC /= dims[k];
-        idxR += i_k * strideR;
-        strideR *= dims[k];
-    }
-    return idxR;
-}
-
+// The lookup tables are kept in MATLAB's column-major order, which is the
+// order the beamforming kernels read them in.
 template <typename T>
-static std::vector<T> vecRowMajor(matvar_t *v) {
+static std::vector<T> copyArray(matvar_t *v) {
     if (!v || v->isComplex)
-        throw std::runtime_error("vecRowMajor expects *real* array");
+        throw std::runtime_error("copyArray expects a real array");
 
     const T *src = static_cast<const T *>(v->data);
-    size_t n = v->nbytes / sizeof(T);
-
-    std::vector<T> dst(n);
-    for (size_t i = 0; i < n; ++i) dst[col2row(i, v->dims, v->rank)] = src[i];
-    return dst;
+    return std::vector<T>(src, src + v->nbytes / sizeof(T));
 }
 
-/* --------------------------------------------------------------------
-   Flatten a *real* MATLAB array (column-major) into row-major (C order)
-   Works for rank 1…N, any numeric element type.
-   ------------------------------------------------------------------ */
-static std::vector<float2> vecCplxRowMajor(matvar_t *v) {
+static std::vector<float2> copyComplexArray(matvar_t *v) {
     if (!v || !v->isComplex || v->class_type != MAT_C_SINGLE)
         throw std::runtime_error("expected complex-single");
 
     auto *split = static_cast<mat_complex_split_t *>(v->data);
     const float *re = static_cast<const float *>(split->Re);
     const float *im = static_cast<const float *>(split->Im);
-    size_t n = v->nbytes / sizeof(float);  // real-float count
+    // matio counts nbytes for each of the real and imaginary parts.
+    const size_t n = v->nbytes / sizeof(float);
 
     std::vector<float2> dst(n);
-    for (size_t i = 0; i < n; ++i) {
-        size_t j = col2row(i, v->dims, v->rank);
-        dst[j].x = re[i];
-        dst[j].y = im[i];
-    }
+    for (size_t i = 0; i < n; ++i) dst[i] = {re[i], im[i]};
     return dst;
 }
 
@@ -265,10 +240,10 @@ void loadSpecsFromMat(const std::string &matFile, EchoframeResources &res) {
 
     auto &F = res.fourierReconSpec;
 
-    static auto delayIdx = vecRowMajor<int32_t>(
+    static auto delayIdx = copyArray<int32_t>(
         Mat_VarGetStructFieldByName(Pm.get(), "delayIndices", 0));
 
-    static auto interpW = vecCplxRowMajor(
+    static auto interpW = copyComplexArray(
         Mat_VarGetStructFieldByName(Pm.get(), "interpolationWeights", 0));
     static auto freqAxis = vec<float>(Pm.get(), "frequencyAxis");
     static auto pwDelays = vec<float>(Pm.get(), "planewaveDelays");
