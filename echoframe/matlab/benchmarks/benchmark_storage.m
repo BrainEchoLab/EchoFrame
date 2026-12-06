@@ -22,7 +22,7 @@
 % simulate one base buffer with simulate_logo_rf, then add fresh int16
 % noise per iteration so successive buffers differ.
 %
-% Three modes (edit MODE below):
+% Four modes (edit MODE below):
 %   'compare'    (default) per-buffer acquisition step the OLD way (beamform +
 %                separate `storage` MEX) vs the NEW way (beamform + RF stored
 %                inside echoframe_mex). Averaged over several independent trials,
