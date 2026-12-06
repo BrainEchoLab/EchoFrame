@@ -160,6 +160,7 @@ EchoFrameCore::EchoFrameCore(const EchoframeResources &res, bool useStorage)
     mTimeTagsCount =
         static_cast<size_t>(res.receiveSpec.nRepeats) * res.receiveSpec.nTX;
     resizeTimeTagRing(storageSlotsFor(res.rfTimeTagStorageSpec, StorageStream::RFTimeTag));
+    mTimeTagMonitor.configure(timeTagCheckSpecFor(res.receiveSpec));
 
     // Initialization banner
     banner() << "+--------------------------- INITIALIZING ECHOFRAME "
@@ -351,6 +352,16 @@ void EchoFrameCore::process(const int16_t *RF, const bool startStorage) {
     eventTimer.start("RFTransfer");
     rfFormatter.transferRF2GPU(RF);
     eventTimer.stop("RFTransfer");
+    // Check the tags of the device copy, which is what the beamformer reads, so
+    // that a corruption during the transfer shows too. The result is collected
+    // after the PDI transfer below, which already waits for the GPU.
+    const bool tagCheckEnabled = resources.receiveSpec.hasTimeTags;
+    const TimeTagLayout tagLayout{
+        resources.receiveSpec.nSamples,
+        static_cast<int64_t>(resources.receiveSpec.nRepeats) *
+            resources.receiveSpec.nTX,
+        resources.receiveSpec.nChannels};
+    if (tagCheckEnabled) mTimeTagGpu.launch(rfFormatter.getRawRF(), tagLayout);
     eventTimer.start("RFFormatting");
     rfFormatter.RF2BFType();
     eventTimer.stop("RFFormatting");
@@ -370,6 +381,9 @@ void EchoFrameCore::process(const int16_t *RF, const bool startStorage) {
     float *pdiResult = pdiObject->getResults();
     mLastPDIResult = pdiResult;
     eventTimer.stop("PDITransfer");
+    if (tagCheckEnabled) {
+        mTimeTagMonitor.update(mTimeTagGpu.collect(), tagLayout);
+    }
     // Perform storage operations if required.
     doStorage(storageInitialized, startStorage, resources.bfStorageSpec,
               bfStorageHandler, bfFormatter, resources.pdiStorageSpec,
@@ -509,6 +523,10 @@ EchoFrameTimings EchoFrameCore::getLastTimings() {
     return t;
 }
 
+TimeTagReport EchoFrameCore::getLastTimeTagReport() const {
+    return mTimeTagMonitor.lastReport();
+}
+
 EchoFrameStorageStats EchoFrameCore::getStorageStats() const {
     EchoFrameStorageStats s{};
     s.bf = makeStreamStats(
@@ -610,7 +628,8 @@ void EchoFrameCore::computeTimeTags(const int16_t *RF,
             double W2 = static_cast<double>(RF[baseIndex + 1]);
             if (W1 < 0) W1 += 65536;
             if (W2 < 0) W2 += 65536;
-            mTimeTags[index] = (W1 + 65536 * W2) / 4e4;
+            mTimeTags[index] =
+                (W1 + 65536 * W2) * receiveSpec.timeTagTickSeconds;
         }
     }
 }

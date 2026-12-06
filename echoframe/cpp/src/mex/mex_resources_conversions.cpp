@@ -50,6 +50,22 @@ bool isComplexSingle(const mxArray *array) {
     return mxIsComplex(array) && mxIsSingle(array);
 }
 
+// An optional real scalar field, or nullptr when the field is absent. A field
+// that is present but malformed is an error rather than a silent default,
+// because ignoring it would switch a check off without telling anyone.
+static const mxArray *optionalRealScalar(const mxArray *structArray,
+                                         const char *fieldName) {
+    const mxArray *field = mxGetField(structArray, 0, fieldName);
+    if (!field) return nullptr;
+    if ((!mxIsNumeric(field) && !mxIsLogical(field)) || mxIsComplex(field) ||
+        mxGetNumberOfElements(field) != 1) {
+        std::ostringstream oss;
+        oss << "Field '" << fieldName << "' must be a real scalar.";
+        throw std::invalid_argument(oss.str());
+    }
+    return field;
+}
+
 // Validate ReceiveSpec struct
 void validateReceiveStruct(const mxArray *s) {
     checkField(s, "nSamples", mxIsInt32, "int32");
@@ -60,6 +76,21 @@ void validateReceiveStruct(const mxArray *s) {
     checkField(s, "nElements", mxIsInt32, "int32");
     checkField(s, "channel2ElementMap", mxIsInt32, "int32 array");
     checkField(s, "Fs", mxIsSingle, "single");
+
+    // Optional: describe the hardware time tags in the RF.
+    const mxArray *hasTags = optionalRealScalar(s, "hasTimeTags");
+    if (hasTags && !mxIsLogical(hasTags)) {
+        throw std::invalid_argument("Field 'hasTimeTags' must be logical.");
+    }
+    const mxArray *tick = optionalRealScalar(s, "timeTagTickMus");
+    if (tick && !(mxGetScalar(tick) > 0.0)) {
+        throw std::invalid_argument("Field 'timeTagTickMus' must be positive.");
+    }
+    const mxArray *period = optionalRealScalar(s, "transmitReceiveTimeMus");
+    if (period && !(mxGetScalar(period) >= 0.0)) {
+        throw std::invalid_argument(
+            "Field 'transmitReceiveTimeMus' must not be negative.");
+    }
 }
 
 void convertMexResources(const mxArray *prhs[], EchoframeResources &res) {
@@ -157,6 +188,16 @@ void convertReceiveStruct(Beamform::ReceiveSpec &receiveSpec,
     receiveSpec.activeChannelMap =
         mxGetInt32s(mxGetField(receiveStruct, 0, "channel2ElementMap"));
     receiveSpec.Fs = mxGetSingles(mxGetField(receiveStruct, 0, "Fs"))[0];
+
+    // The event period is the TX/RX time the sequence was given in
+    // microseconds, so it is the value the hardware actually used.
+    const mxArray *hasTags = mxGetField(receiveStruct, 0, "hasTimeTags");
+    receiveSpec.hasTimeTags = hasTags && mxGetScalar(hasTags) != 0.0;
+    const mxArray *tick = mxGetField(receiveStruct, 0, "timeTagTickMus");
+    if (tick) receiveSpec.timeTagTickSeconds = mxGetScalar(tick) * 1e-6;
+    const mxArray *period =
+        mxGetField(receiveStruct, 0, "transmitReceiveTimeMus");
+    if (period) receiveSpec.eventPeriodSeconds = mxGetScalar(period) * 1e-6;
 
     receiveSpec.rfSize = static_cast<int64_t>(receiveSpec.nSamples) *
                          static_cast<int64_t>(receiveSpec.nChannels) *
