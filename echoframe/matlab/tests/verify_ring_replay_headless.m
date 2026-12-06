@@ -1,4 +1,4 @@
-% verify_ring_replay - The receive-ring replay of the storage endurance benchmark.
+% verify_ring_replay_headless - The receive-ring replay of the storage endurance benchmark.
 %
 % ring_replay asks whether a ring of nBuffers frames would have held, given the
 % per-ensemble times measured by storage_endurance. It is plain arithmetic, so it is
@@ -69,7 +69,7 @@ pass = check('no service times is an error', throws(@() ring_replay([], 0, T, 0,
 
 fprintf('\n==== %s ====\n', ternary(pass, 'ALL CHECKS PASSED', 'SOME CHECKS FAILED'));
 if ~pass
-    error('verify_ring_replay:failures', 'The ring replay is wrong (see above).');
+    error('verify_ring_replay_headless:failures', 'The ring replay is wrong (see above).');
 end
 
 %% ---------------------------------------------------------------- local functions ----
