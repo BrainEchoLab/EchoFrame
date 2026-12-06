@@ -171,7 +171,6 @@ emit('  per ensemble  RF %.0f MiB, BF %.0f MiB, PDI %.2f MiB, time tags %.0f KiB
 emit('  saved       %s = %.0f MiB per ensemble\n', stream_names(saved), bytes.written / C);
 emit('  period      %.0f ms  ->  needs %.0f MiB/s sustained\n', periodS * 1e3, needBytesS / C);
 emit('  DMA         %.0f ms per ensemble, %.0f%% of %.1f GiB/s\n', dmaS * 1e3, 100 * dmaUtil, cfg.dmaGiBPerS);
-emit('  writing     %d ensembles = %.1f GiB to %s\n', nBuf, nBuf * bytes.written / G, cfgOut);
 
 %% Storage, then the MEX, as acquisition does
 StorageSpec.folderStoragePath   = cfgOut;
@@ -187,6 +186,12 @@ ExperimentSpec.numberOfPDIsExperiment = nBuf;
                  ExperimentSpec, TransmitSpec, ProbeSpec);
 [~, ~, ReceiveSpec, ReconSpec, PDISpec] = ...
     echoframe_validate_structs(ProbeSpec, TransmitSpec, ReceiveSpec, ReconSpec, PDISpec);
+
+% init_storage caps each file at 200 GB without preallocation, and a stream past its cap
+% stops writing. Size the files for this run instead, as effusive does from free space.
+[RFStorageSpec.maxNumberBuffers, BFStorageSpec.maxNumberBuffers, ...
+ PDIStorageSpec.maxNumberBuffers, RFTimeTagStorageSpec.maxNumberBuffers] = deal(int32(nBuf));
+emit('  writing     %d ensembles = %.1f GiB to %s\n', nBuf, nBuf * bytes.written / G, cfgOut);
 
 restore = set_environment(cfg); %#ok<NASGU>
 echoframe_mex('init', ReceiveSpec, ReconSpec, PDISpec, ...
@@ -271,11 +276,12 @@ settledMiBs = tailN * bytes.written / C / max(sum(tailService), eps);
 margin     = settledMiBs / needMiBs;
 
 % The RF is written straight from the receive buffer, so a buffer stays held until its
-% write completes. The MEX only notices a completed write at the next process() call,
-% so the measured latency is an upper bound and the replay errs on the cautious side.
+% write completes: the time to write one ensemble at the settled rate. Not the measured
+% latency: back to back, the write queue is always full, and that latency is several
+% ensembles long, which paced acquisition does not see while the drive keeps up.
 writeS = 0;
 if cfg.saveRF
-    writeS = max(0, wstats.rf.latencyMeanMs) / 1e3;
+    writeS = bytes.written / (settledMiBs * C);
 end
 replayTail = ring_replay(tailService, writeS, periodS, dmaS, cfg.nBuffers);
 replayAll  = ring_replay(service, writeS, periodS, dmaS, cfg.nBuffers);
@@ -338,7 +344,7 @@ result.writtenGiB = nBuf * bytes.written / G;
 result.intervals = intervals;
 result.serviceMs = service * 1e3;
 result.pipelineMs = struct('median', median(stage) * 1e3, 'max', max(stage) * 1e3);
-result.replay = struct('settled', replayTail, 'all', replayAll, 'writeLatencyS', writeS);
+result.replay = struct('settled', replayTail, 'all', replayAll, 'writeTimeS', writeS);
 result.dma = struct('bandwidthGiBPerS', cfg.dmaGiBPerS, 'secondsPerEnsemble', dmaS, ...
     'utilization', dmaUtil);
 result.timeTags = struct('checked', ttChecked, 'corrupted', ttCorrupted, 'delayed', ttDelayed);
