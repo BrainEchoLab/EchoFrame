@@ -232,8 +232,6 @@ static void efMexDispatch(int nlhs, mxArray *plhs[], int nrhs,
 
         bool startStorage = mxGetLogicals(prhs[PROCESS_SAVE_FLAG])[0];
 
-        // Stage only when RF is actually written; otherwise nothing is in
-        // flight and the caller's pointer is used directly, as before.
         const bool storingRF = startStorage && rf_storage_spec.save;
 
         // The pointer Verasonics handed us, which is also the one storage
@@ -244,7 +242,8 @@ static void efMexDispatch(int nlhs, mxArray *plhs[], int nrhs,
         EchoFrame::EchoFrameOutputs outputs = EchoFrameProcessAndGetOutputs(
             ef_handle, RF, startStorage);
 
-        // Store the RF buffer -- from our slot, never from MATLAB's array.
+        // Written straight from the caller's buffer, which must stay valid
+        // until the write completes.
         if (storingRF) {
             rf_storage_handler.storeBuffer(RF);
         }
