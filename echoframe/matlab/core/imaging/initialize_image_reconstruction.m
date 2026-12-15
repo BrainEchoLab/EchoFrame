@@ -72,5 +72,6 @@ ReconSpec = echoframe_setup_fourier(ProbeSpec,TransmitSpec,ReceiveSpec,ReconSpec
 
 nElementRf                   = double(ReceiveSpec.nChannels);
 ReconSpec.xAxis              = linspace(-(nElementRf/2)*ProbeSpec.pitch, (nElementRf/2)*ProbeSpec.pitch, Nx) * 1e3;
-ReconSpec.zAxis              = linspace(ReceiveSpec.startDepthMm,ReceiveSpec.startDepthMm + ReceiveSpec.actualEndDepthMm, Nz);
+% actualEndDepthMm is an absolute depth that already includes startDepthMm.
+ReconSpec.zAxis              = linspace(ReceiveSpec.startDepthMm,ReceiveSpec.actualEndDepthMm, Nz);
 ReconSpec.imageSize           = [Nz Nx];
