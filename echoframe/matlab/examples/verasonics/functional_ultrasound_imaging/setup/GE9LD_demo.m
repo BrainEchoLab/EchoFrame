@@ -154,11 +154,15 @@ clear rcvChannels
 ReceiveSpec.actualEndDepthMm        = (ReceiveSpec.nSamples / wvc0 * 1e3) / 2 + ReceiveSpec.startDepthMm;
 ReceiveSpec.startDepthWavelengths   = ReceiveSpec.startDepthMm * 1e-3      * Trans.frequency * 1e6 / Resource.Parameters.speedOfSound; % In wavelengths
 ReceiveSpec.endDepthWavelengths     = ReceiveSpec.actualEndDepthMm * 1e-3 * Trans.frequency * 1e6 / Resource.Parameters.speedOfSound; % In wavelengths
-ReceiveSpec.lensOffset              = Trans.lensCorrection * 4 * ReceiveSpec.samplesPerWavelength;
+% Receive.startDepth is in wavelengths. The echo from depth 0 arrives after the
+% lens, crossed both ways, and the delay to the pulse peak (TW.peak, round trip).
+[~, pulsePeak] = computeTWWaveform(TW(1));
+lensWavelengths = Trans.lensCorrection * Trans.frequency * 1e3 / Resource.Parameters.speedOfSound;   % Trans.units = 'mm': mm, converted to wavelengths.
+ReceiveSpec.echoDelayWavelengths    = lensWavelengths + pulsePeak / 2;
 
 %% Set up  Receive gain, Receive structure
-Receive = repmat(struct('startDepth', ReceiveSpec.lensOffset + ReceiveSpec.startDepthWavelengths, ...
-    'endDepth'  , ReceiveSpec.lensOffset + ReceiveSpec.endDepthWavelengths, ...
+Receive = repmat(struct('startDepth', ReceiveSpec.echoDelayWavelengths + ReceiveSpec.startDepthWavelengths, ...
+    'endDepth'  , ReceiveSpec.echoDelayWavelengths + ReceiveSpec.endDepthWavelengths, ...
     'TGC', 1, ...
     'bufnum', 1, ...
     'framenum', 1, ...
@@ -182,7 +186,7 @@ end
 
 %% TGC
 TGC(1).CntrlPts = [1,1,1,1,1,1,1,1] .* ReceiveSpec.tgcGain;
-TGC(1).rangeMax = ReceiveSpec.endDepthWavelengths;
+TGC(1).rangeMax = ReceiveSpec.echoDelayWavelengths + ReceiveSpec.endDepthWavelengths;
 TGC(1).Waveform = computeTGCWaveform(TGC(1));
 
 % TGC vector that mutes the transmission for the Fourier code.
