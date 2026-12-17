@@ -70,7 +70,13 @@ ReconSpec.tgcVector = convn([zeros_samples_start tgc zeros_samples_end],temp_ker
 % Get the Fourier interpolation lookup tables  
 ReconSpec = echoframe_setup_fourier(ProbeSpec,TransmitSpec,ReceiveSpec,ReconSpec);
 
+% The image is one period of an inverse FFT: Nz (Nx) pixels span the record
+% depth (the channel width), so the spacing is span/N and the last pixel sits
+% one spacing short of the far edge. actualEndDepthMm is an absolute depth that
+% already includes startDepthMm.
 nElementRf                   = double(ReceiveSpec.nChannels);
-ReconSpec.xAxis              = linspace(-(nElementRf/2)*ProbeSpec.pitch, (nElementRf/2)*ProbeSpec.pitch, Nx) * 1e3;
-ReconSpec.zAxis              = linspace(ReceiveSpec.startDepthMm,ReceiveSpec.startDepthMm + ReceiveSpec.actualEndDepthMm, Nz);
+xSpacingMm                   = nElementRf * ProbeSpec.pitch * 1e3 / double(Nx);
+ReconSpec.xAxis              = ((0:double(Nx)-1) - (double(Nx)-1)/2) * xSpacingMm;
+zSpacingMm                   = double(ReceiveSpec.actualEndDepthMm - ReceiveSpec.startDepthMm) / double(Nz);
+ReconSpec.zAxis              = double(ReceiveSpec.startDepthMm) + (0:double(Nz)-1) * zSpacingMm;
 ReconSpec.imageSize           = [Nz Nx];
