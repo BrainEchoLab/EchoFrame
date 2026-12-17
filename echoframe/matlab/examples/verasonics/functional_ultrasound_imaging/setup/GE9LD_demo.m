@@ -37,7 +37,7 @@ Trans.maxHighVoltage             = 15; % conservative value, max. voltage not kn
 %% Acquisition Parameters 2 - Not affecting acoustic safety
 % These three together set the data rate: run report_storage_demand before an
 % acquisition to see what they ask of the drive.
-ReceiveSpec.samplingMode           = 'BS100BW'; % 'BS50BW' halves the samples per wavelength
+ReceiveSpec.samplingMode           = 'BS100BW'; % 'BS50BW'/'BS67BW' need a later receive start than the GE9LD echo delay
 ReceiveSpec.startDepthMm           = 0;      % start depth for imaging [mm] (TODO: nonzero start depth not supported yet)
 ReceiveSpec.desiredEndDepthMm      = 80;     % Imaging depth in [mm]
 ReceiveSpec.nTransmissions         = 10;     % Number of angles for Doppler (even number preferred)
@@ -154,11 +154,28 @@ clear rcvChannels
 ReceiveSpec.actualEndDepthMm        = (ReceiveSpec.nSamples / wvc0 * 1e3) / 2 + ReceiveSpec.startDepthMm;
 ReceiveSpec.startDepthWavelengths   = ReceiveSpec.startDepthMm * 1e-3      * Trans.frequency * 1e6 / Resource.Parameters.speedOfSound; % In wavelengths
 ReceiveSpec.endDepthWavelengths     = ReceiveSpec.actualEndDepthMm * 1e-3 * Trans.frequency * 1e6 / Resource.Parameters.speedOfSound; % In wavelengths
-ReceiveSpec.lensOffset              = Trans.lensCorrection * 4 * ReceiveSpec.samplesPerWavelength;
+% Receive.startDepth is in wavelengths. The echo from depth 0 arrives after the
+% lens, crossed both ways, and the delay to the pulse peak (TW.peak, round trip).
+[~, pulsePeak] = computeTWWaveform(TW(1));
+lensWavelengths = Trans.lensCorrection * Trans.frequency * 1e3 / Resource.Parameters.speedOfSound;   % Trans.units = 'mm': mm, converted to wavelengths.
+ReceiveSpec.echoDelayWavelengths    = lensWavelengths + pulsePeak / 2;
+% Vantage NXT raises a Receive.startDepth below the sampling mode's minimum to
+% that minimum ("Setting Receive(n).startDepth to N to achieve TX-Rcv timing
+% alignment" with verbose > 1). Sample 1 would then no longer be depth 0.
+minStartDepthWavelengths = struct('BS100BW', 2, 'BS67BW', 3, 'BS50BW', 4);
+if isfield(minStartDepthWavelengths, ReceiveSpec.samplingMode) && ...
+        ReceiveSpec.echoDelayWavelengths + ReceiveSpec.startDepthWavelengths < ...
+        minStartDepthWavelengths.(ReceiveSpec.samplingMode)
+    error(['Receive.startDepth (%.2f wavelengths) is below the %.0f-wavelength minimum ' ...
+           'of ''%s'', so the hardware would start the receive window later than zAxis assumes. ' ...
+           'Use ''BS100BW''.'], ...
+          ReceiveSpec.echoDelayWavelengths + ReceiveSpec.startDepthWavelengths, ...
+          minStartDepthWavelengths.(ReceiveSpec.samplingMode), ReceiveSpec.samplingMode);
+end
 
 %% Set up  Receive gain, Receive structure
-Receive = repmat(struct('startDepth', ReceiveSpec.lensOffset + ReceiveSpec.startDepthWavelengths, ...
-    'endDepth'  , ReceiveSpec.lensOffset + ReceiveSpec.endDepthWavelengths, ...
+Receive = repmat(struct('startDepth', ReceiveSpec.echoDelayWavelengths + ReceiveSpec.startDepthWavelengths, ...
+    'endDepth'  , ReceiveSpec.echoDelayWavelengths + ReceiveSpec.endDepthWavelengths, ...
     'TGC', 1, ...
     'bufnum', 1, ...
     'framenum', 1, ...
@@ -182,7 +199,7 @@ end
 
 %% TGC
 TGC(1).CntrlPts = [1,1,1,1,1,1,1,1] .* ReceiveSpec.tgcGain;
-TGC(1).rangeMax = ReceiveSpec.endDepthWavelengths;
+TGC(1).rangeMax = ReceiveSpec.echoDelayWavelengths + ReceiveSpec.endDepthWavelengths;
 TGC(1).Waveform = computeTGCWaveform(TGC(1));
 
 % TGC vector that mutes the transmission for the Fourier code.
