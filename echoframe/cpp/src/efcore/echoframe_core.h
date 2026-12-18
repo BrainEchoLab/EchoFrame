@@ -30,6 +30,8 @@
 #include "../beamformer/fourier_imaging/fourier_imaging.h"
 #include "../cuda/cuda_event_timer.hpp"
 #include "../pdi/pdi_class.cuh"
+#include "time_tag_check.h"
+#include "time_tag_check_gpu.cuh"
 
 namespace EchoFrame {
 
@@ -236,6 +238,13 @@ class EchoFrameCore {
      */
     EchoFrameStorageStats getStorageStats() const;
 
+    /**
+     * @brief Returns the integrity report of the most recent process() call.
+     * @return TimeTagReport, with checked false when
+     * ReceiveSpec.hasTimeTags is not set.
+     */
+    TimeTagReport getLastTimeTagReport() const;
+
    private:
     // Member variables.
     EchoframeResources resources;  // Bundled native resources.
@@ -274,6 +283,9 @@ class EchoFrameCore {
     // slot ring, and a second advance per frame wraps it before the write
     // from the first has drained.
     float *mLastPDIResult{nullptr};
+
+    TimeTagMonitor mTimeTagMonitor;
+    TimeTagGpuChecker mTimeTagGpu;
 
     double *mTimeTags{nullptr};
     double *mTimeTagsBase{nullptr};
