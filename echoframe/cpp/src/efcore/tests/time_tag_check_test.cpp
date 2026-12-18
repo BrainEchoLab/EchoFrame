@@ -344,11 +344,25 @@ int main() {
                true);
         expect("the last report is kept", monitor.lastReport().corrupted, true);
 
+        const Ensemble fifth = healthy(start + 4 * kEnsembleTicks + 4000);
+        const TimeTagReport r5 = monitor.update(summaryOf(fifth), fifth.layout);
+        expect("after a corrupted ensemble there is no previous ensemble",
+               r5.hasPreviousEnsemble, false);
+        expect("a healthy ensemble after a corrupted one: not corrupted",
+               r5.corrupted, false);
+
+        const Ensemble sixth = healthy(start + 5 * kEnsembleTicks + 4000);
+        const TimeTagReport r6 = monitor.update(summaryOf(sixth), sixth.layout);
+        expect("the healthy ensemble is the new baseline",
+               r6.hasPreviousEnsemble, true);
+        expect("on time after the new baseline: not delayed", r6.delayed,
+               false);
+
         monitor.reset();
-        const TimeTagReport r5 =
+        const TimeTagReport r7 =
             monitor.update(summaryOf(second), second.layout);
         expect("after a reset there is no previous ensemble",
-               r5.hasPreviousEnsemble, false);
+               r7.hasPreviousEnsemble, false);
 
         monitor.configure(makeSpec());
         expect("configuring forgets the last report",

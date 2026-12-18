@@ -100,8 +100,9 @@ TimeTagReport TimeTagMonitor::update(const TimeTagSummary &summary,
                 report.delayed = true;
             }
         }
+        // The tags of a corrupted ensemble cannot be trusted as a baseline.
         mPreviousLastTick = report.lastTick;
-        mHasPrevious = true;
+        mHasPrevious = !report.corrupted;
     }
 
     mLast = report;
