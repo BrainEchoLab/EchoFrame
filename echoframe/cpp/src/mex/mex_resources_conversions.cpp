@@ -193,11 +193,14 @@ void convertReceiveStruct(Beamform::ReceiveSpec &receiveSpec,
     // microseconds, so it is the value the hardware actually used.
     const mxArray *hasTags = mxGetField(receiveStruct, 0, "hasTimeTags");
     receiveSpec.hasTimeTags = hasTags && mxGetScalar(hasTags) != 0.0;
+    // The MEX keeps its resources across inits, so an absent field must
+    // restore the default rather than keep the previous init's value.
     const mxArray *tick = mxGetField(receiveStruct, 0, "timeTagTickMus");
-    if (tick) receiveSpec.timeTagTickSeconds = mxGetScalar(tick) * 1e-6;
+    receiveSpec.timeTagTickSeconds =
+        tick ? mxGetScalar(tick) * 1e-6 : Beamform::kDefaultTimeTagTickSeconds;
     const mxArray *period =
         mxGetField(receiveStruct, 0, "transmitReceiveTimeMus");
-    if (period) receiveSpec.eventPeriodSeconds = mxGetScalar(period) * 1e-6;
+    receiveSpec.eventPeriodSeconds = period ? mxGetScalar(period) * 1e-6 : 0.0;
 
     receiveSpec.rfSize = static_cast<int64_t>(receiveSpec.nSamples) *
                          static_cast<int64_t>(receiveSpec.nChannels) *
