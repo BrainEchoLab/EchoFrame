@@ -249,6 +249,12 @@ void loadSpecsFromMat(const std::string &matFile, EchoframeResources &res) {
     if (hasField(Rm.get(), "transmitReceiveTimeMus"))
         R.eventPeriodSeconds =
             1e-6 * scalar<double>(Rm.get(), "transmitReceiveTimeMus");
+    if (!(R.timeTagTickSeconds > 0.0))
+        throw std::invalid_argument(
+            "ReceiveSpec.timeTagTickMus must be positive.");
+    if (!(R.eventPeriodSeconds >= 0.0))
+        throw std::invalid_argument(
+            "ReceiveSpec.transmitReceiveTimeMus must not be negative.");
 
     R.rfSize =
         static_cast<int64_t>(R.nSamples) * R.nChannels * R.nTX * R.nRepeats;
