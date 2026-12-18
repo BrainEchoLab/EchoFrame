@@ -497,6 +497,9 @@ void EchoFrameCore::reinitExperiment(const EchoframeResources &newRes) {
     if (pdiObject != nullptr)
         pdiObject->setStorageSlots(storageSlotsFor(resources.pdiStorageSpec, StorageStream::PDI));
     resizeTimeTagRing(storageSlotsFor(resources.rfTimeTagStorageSpec, StorageStream::RFTimeTag));
+
+    // A new recording is not judged against the last ensemble of the previous.
+    mTimeTagMonitor.reset();
 }
 
 void EchoFrameCore::updatePDIThreshold(const float newThreshold) {
