@@ -20,6 +20,7 @@
 #include <pybind11/stl.h>
 
 #include <iostream>
+#include <stdexcept>
 
 #include "../../libs/Storage/src/storage/storage_spec.h"
 #include "../beamformer/echoframe_resources_bundle.h"  // ReceiveSpec, ReconSpec
@@ -76,6 +77,12 @@ static ReceiveSpec to_receive(const py::dict &d) {
         r.eventPeriodSeconds =
             1e-6 * scalar_or_first<double>(d["transmitReceiveTimeMus"],
                                            "transmitReceiveTimeMus");
+    if (!(r.timeTagTickSeconds > 0.0))
+        throw std::invalid_argument(
+            "ReceiveSpec.timeTagTickMus must be positive.");
+    if (!(r.eventPeriodSeconds >= 0.0))
+        throw std::invalid_argument(
+            "ReceiveSpec.transmitReceiveTimeMus must not be negative.");
     r.rfSize =
         static_cast<int64_t>(r.nSamples) * r.nChannels * r.nTX * r.nRepeats;
     r.mNRows = r.nSamples * r.nTX * r.nRepeats;
