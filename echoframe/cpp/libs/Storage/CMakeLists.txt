@@ -46,7 +46,8 @@ endif ()
 # write_stats_check  the debug knobs are re-read rather than cached, and the
 #                    source digest notices an overwritten buffer. Needs nothing.
 # write_count_check  exactly one write completion is counted per stored buffer,
-#                    with and without the deferred-write knob. Drives a real
+#                    with and without the deferred-write knob, and writes of a
+#                    second recording are still timed. Drives a real
 #                    Handler through a real file, which is where the counting
 #                    lives, so this one needs elevation on Windows.
 # linux_alignment_check  how a statx(STATX_DIOALIGN) result becomes the O_DIRECT

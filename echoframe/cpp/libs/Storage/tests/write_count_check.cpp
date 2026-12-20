@@ -1,6 +1,7 @@
 // Checks that the write instrumentation counts exactly one completion per
 // stored buffer, with and without the deferred-write knob, and that the source
-// digest is checked on every one of them.
+// digest is checked on every one of them. Also checks that a second recording
+// moved into a Handler, as reinitStorage does, still has its writes timed.
 //
 // The existing write_stats_check covers the knobs and the digest in isolation;
 // this drives a real Handler through a file, which is where the counting lives.
@@ -95,6 +96,42 @@ static Storage::WriteStats runStream(const char *label, const char *delayMs,
     return stats;
 }
 
+// Writes a first recording, then moves a second one's Handler into the same
+// object, as reinitStorage does, and returns the second recording's stats.
+static Storage::WriteStats runSecondRecording() {
+    setEnv("EF_STORAGE_DELAY_WRITE_MS", "0");
+    setEnv("EF_STORAGE_VERIFY", "0");
+    setEnv("EF_STORAGE_STATS", "0");
+    Storage::refreshStorageDebugFlags();
+
+    static std::vector<std::vector<int16_t>> slots;
+    slots.assign(kSlots, std::vector<int16_t>(kElems, 1));
+    std::string dir = std::getenv("TEMP") ? std::getenv("TEMP") : ".";
+    // The Handler adds ".dat" to the path it is given.
+    std::string first = dir + "\\ef_write_count_first";
+    std::string second = dir + "\\ef_write_count_second";
+
+    std::string dtype = "int16";
+    Storage::WriteStats stats;
+    {
+        Storage::Handler<int16_t> h(first, dtype, kElems, 1, kFrames + 4, kSlots,
+                                    false, false);
+        for (int f = 0; f < kSlots; ++f) h.storeBuffer(slots[f].data());
+        // Drains the first file, then takes over the second.
+        h = Storage::Handler<int16_t>(second, dtype, kElems, 1, kFrames + 4,
+                                      kSlots, false, false);
+        for (int f = 0; f < kFrames; ++f) {
+            h.storeBuffer(slots[f % kSlots].data());
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        }
+        h.finishWrites();
+        stats = h.getWriteStats();
+    }
+    std::remove((first + ".dat").c_str());
+    std::remove((second + ".dat").c_str());
+    return stats;
+}
+
 int main() {
     // Unbuffered: a crash mid-run must not swallow what got that far.
     std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -124,6 +161,13 @@ int main() {
     Storage::WriteStats n = runStream("noverify", "0", "0");
     expect("completed == frames stored", static_cast<long>(n.completed), kFrames);
     expect("verified stays zero", static_cast<long>(n.verified), 0);
+
+    // Writes settled before the final drain are timed, in the second
+    // recording too: draining the first must not leave timing off.
+    std::printf("second recording moved into the handler\n");
+    Storage::WriteStats r = runSecondRecording();
+    expect("completed == frames stored", static_cast<long>(r.completed), kFrames);
+    expect("writes timed > 0", static_cast<long>(r.timed > 0), 1);
 
     setEnv("EF_STORAGE_DELAY_WRITE_MS", "");
     setEnv("EF_STORAGE_VERIFY", "");

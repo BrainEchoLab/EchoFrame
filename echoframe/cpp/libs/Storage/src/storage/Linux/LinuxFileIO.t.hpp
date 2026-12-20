@@ -127,6 +127,7 @@ LinuxFileIO<bufferType_t>::LinuxFileIO(LinuxFileIO &&x) noexcept {
     mWorkers = std::move(x.mWorkers);
 
     mStats = x.mStats;
+    mFinalDrain = x.mFinalDrain;
     mPending = std::move(x.mPending);
     mStreamLabel = std::move(x.mStreamLabel);
 }
@@ -157,6 +158,8 @@ LinuxFileIO<bufferType_t> &LinuxFileIO<bufferType_t>::operator=(
     mWorkers = std::move(x.mWorkers);
 
     mStats = x.mStats;
+    // Draining the old file above set it; the new file's writes are timed.
+    mFinalDrain = x.mFinalDrain;
     mPending = std::move(x.mPending);
     mStreamLabel = std::move(x.mStreamLabel);
 
