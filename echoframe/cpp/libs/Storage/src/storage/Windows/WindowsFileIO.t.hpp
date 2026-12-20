@@ -162,6 +162,7 @@ WindowsFileIO<bufferType_t>::WindowsFileIO(WindowsFileIO &&x) noexcept {
     mFreeWorkers = std::move(x.mFreeWorkers);
 
     mStats = x.mStats;
+    mFinalDrain = x.mFinalDrain;
     mPending = std::move(x.mPending);
     mStreamLabel = std::move(x.mStreamLabel);
 }
@@ -209,6 +210,8 @@ WindowsFileIO<bufferType_t> &WindowsFileIO<bufferType_t>::operator=(
     mFreeWorkers = std::move(x.mFreeWorkers);
 
     mStats = x.mStats;
+    // Draining the old file above set it; the new file's writes are timed.
+    mFinalDrain = x.mFinalDrain;
     mPending = std::move(x.mPending);
     mStreamLabel = std::move(x.mStreamLabel);
 
