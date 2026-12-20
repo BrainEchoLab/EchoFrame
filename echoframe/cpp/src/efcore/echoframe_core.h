@@ -273,9 +273,10 @@ class EchoFrameCore {
     bool isPDIOnlyMode;
 
     // Pre-allocated time tag buffer, kept alive across calls so async I/O
-    // (aio_write) never races a deallocation. cudaMallocHost rather than
-    // std::vector because O_DIRECT needs a page-aligned address, which
-    // alignof(double) does not give; the constructor verifies the alignment.
+    // (aio_write) never races a deallocation. Aligned operator new rather than
+    // std::vector because unbuffered writes (O_DIRECT, FILE_FLAG_NO_BUFFERING)
+    // need a page-aligned address, which alignof(double) does not give. Only
+    // the CPU fills it, so it does not need page-locked memory.
     // mTimeTags is a view into the ring, not the allocation: free mTimeTagsBase.
 
     // PDI slot process() stored, so processAndGetOutputs returns that buffer

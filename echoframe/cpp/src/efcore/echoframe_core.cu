@@ -30,6 +30,7 @@
 #include <filesystem>
 #include <future>
 #include <iostream>
+#include <new>
 #include <numeric>
 #include <stdexcept>
 #include <string>
@@ -138,6 +139,11 @@ bool storageSlotRingsEnabled(StorageStream stream) {
 }
 
 namespace {
+// Address alignment of the time-tag ring, for unbuffered writes. It covers
+// 512-byte and 4K sectors; a disk that needs more fails its writes in the
+// storage layer, which queries the real requirement when it opens the file.
+constexpr std::size_t kTimeTagAlignment = 4096;
+
 // Slots a producer needs in its output ring: nBuffers when the stream is
 // saved and its ring is on, 1 otherwise.
 int storageSlotsFor(const Storage::StorageSpec &spec, StorageStream stream) {
@@ -153,10 +159,6 @@ EchoFrameCore::EchoFrameCore(const EchoframeResources &res, bool useStorage)
       storageInitialized(useStorage),
       isPDIOnlyMode(false) {
     // mTimeTagsCount has to be set before the ring is allocated.
-    //
-    // O_DIRECT requires a sector/page-aligned buffer address. cudaMallocHost is
-    // not documented to guarantee page alignment, so check it here rather than
-    // let a violation surface later as an aio_error two layers away.
     mTimeTagsCount =
         static_cast<size_t>(res.receiveSpec.nRepeats) * res.receiveSpec.nTX;
     resizeTimeTagRing(storageSlotsFor(res.rfTimeTagStorageSpec, StorageStream::RFTimeTag));
@@ -251,38 +253,26 @@ void EchoFrameCore::resizeTimeTagRing(int nSlots) {
     if (nSlots < 1) nSlots = 1;
     if (nSlots == mTimeTagsSlots && mTimeTagsBase != nullptr) return;
 
-    // Every slot must be page-aligned for O_DIRECT, not just the base.
-    // cudaMallocHost is not documented to guarantee it, so check rather than
-    // let it resurface as an aio_error two layers away.
-    constexpr uintptr_t kAssumedPageAlignment = 4096;
-    constexpr size_t kTagsPerPage = kAssumedPageAlignment / sizeof(double);
+    // Every slot must be aligned, not just the base, so the stride is rounded
+    // up to whole alignment units.
+    constexpr size_t kTagsPerUnit = kTimeTagAlignment / sizeof(double);
+    const size_t stride =
+        ((mTimeTagsCount + kTagsPerUnit - 1) / kTagsPerUnit) * kTagsPerUnit;
 
+    // cudaMallocHost is not used: it documents no alignment, and on Windows a
+    // small page-locked allocation made earlier left this one unaligned.
+    // Allocate before freeing, so a failure leaves the old ring in place.
+    auto *base = static_cast<double *>(
+        ::operator new(static_cast<size_t>(nSlots) * stride * sizeof(double),
+                       std::align_val_t{kTimeTagAlignment}));
+    if (mTimeTagsBase) {
+        ::operator delete(mTimeTagsBase, std::align_val_t{kTimeTagAlignment});
+    }
+    mTimeTagsBase = base;
+    mTimeTags = base;
+    mTimeTagsStride = stride;
     mTimeTagsSlots = nSlots;
     mTimeTagsSlot = 0;
-    mTimeTagsStride =
-        ((mTimeTagsCount + kTagsPerPage - 1) / kTagsPerPage) * kTagsPerPage;
-
-    if (mTimeTagsBase) {
-        gpuErrchk(cudaFreeHost(mTimeTagsBase));
-        mTimeTagsBase = nullptr;
-        mTimeTags = nullptr;
-    }
-    gpuErrchk(cudaMallocHost(&mTimeTagsBase,
-                             static_cast<size_t>(mTimeTagsSlots) *
-                                 mTimeTagsStride * sizeof(double)));
-    mTimeTags = mTimeTagsBase;
-
-    if (reinterpret_cast<uintptr_t>(mTimeTags) % kAssumedPageAlignment != 0) {
-        cudaFreeHost(mTimeTagsBase);
-        mTimeTagsBase = nullptr;
-        mTimeTags = nullptr;
-        throw std::runtime_error(
-            "EchoFrameCore: cudaMallocHost returned a buffer not aligned to "
-            "the assumed page size (" +
-            std::to_string(kAssumedPageAlignment) +
-            " bytes) -- the mTimeTags O_DIRECT alignment assumption no "
-            "longer holds on this platform/driver.");
-    }
 }
 
 EchoFrameCore::~EchoFrameCore() {
@@ -305,7 +295,7 @@ EchoFrameCore::~EchoFrameCore() {
     }
 
     if (mTimeTagsBase) {
-        gpuErrchk(cudaFreeHost(mTimeTagsBase));
+        ::operator delete(mTimeTagsBase, std::align_val_t{kTimeTagAlignment});
         mTimeTagsBase = nullptr;
         mTimeTags = nullptr;
     }
