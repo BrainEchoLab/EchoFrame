@@ -430,8 +430,17 @@ void EchoFrameCore::reinitStorage(const EchoframeResources &newRes) {
     resources.pdiStorageSpec = newRes.pdiStorageSpec;
     resources.rfTimeTagStorageSpec = newRes.rfTimeTagStorageSpec;
 
-    initStorage(resources, bfStorageHandler, pdiStorageHandler,
-                rfTimeTagStorageHandler);
+    // Move new handlers over the old ones, as reinitExperiment does: the move
+    // closes the old files. initStorage only replaces the handler of a saved
+    // stream, so turning storage off left the last recording's files open.
+    Storage::Handler<float2> newBFStorageHandler;
+    Storage::Handler<float> newPDIStorageHandler;
+    Storage::Handler<double> newRFTimeTagStorageHandler;
+    initStorage(resources, newBFStorageHandler, newPDIStorageHandler,
+                newRFTimeTagStorageHandler);
+    bfStorageHandler = std::move(newBFStorageHandler);
+    pdiStorageHandler = std::move(newPDIStorageHandler);
+    rfTimeTagStorageHandler = std::move(newRFTimeTagStorageHandler);
 
     storageInitialized = true;
 
