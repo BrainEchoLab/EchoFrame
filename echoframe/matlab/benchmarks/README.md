@@ -34,8 +34,9 @@ question they answer is "can this configuration keep up with the transmit rate".
 
 - **ring_replay.m**
   - Used by `storage_endurance.m`. Given the measured time per ensemble, it replays
-    the acquisition timeline and counts how often the Verasonics receive buffers
-    would have overflowed, and how many buffers would have been enough. Needs no GPU.
+    the acquisition timeline against the Verasonics receive buffers and counts the
+    ensembles whose acquisition would have waited for a free buffer, and the time
+    lost. VSX waits rather than overwrite a buffer in use. Needs no GPU.
 
 - **benchmark_storage.m**
   - Times per-buffer disk-write latency through `echoframe_mex('process')` with

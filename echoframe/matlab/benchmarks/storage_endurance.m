@@ -18,7 +18,9 @@ function result = storage_endurance(cfg)
 %  compressing drive or filesystem is measured at its worst.
 %
 %  Not reproduced: the Verasonics DMA into host memory, which competes for memory
-%  bandwidth. RING_REPLAY models it only as a delay before a frame can be processed.
+%  bandwidth. RING_REPLAY models it only as a delay before a frame can be processed,
+%  and replays the times against the receive ring: a frame still in use delays the
+%  acquisition, it does not lose data.
 %
 %  Required fields of CFG:
 %    nSamples          stored RF samples per channel per TX/RX event (even)
@@ -45,10 +47,10 @@ function result = storage_endurance(cfg)
 %
 %  RESULT.verdict is one of
 %    'sustainable'      the settled rate is at least 1.25x the rate needed, and the
-%                       buffers would never have overflowed,
-%    'marginal'         it keeps up with less than 25% to spare, or needs every buffer,
-%    'not_sustainable'  the settled rate is below the rate needed, or the buffers
-%                       would have overflowed,
+%                       ring would never have delayed the acquisition,
+%    'marginal'         it keeps up with less than 25% to spare,
+%    'not_sustainable'  the settled rate is below the rate needed, or the ring would
+%                       have delayed the acquisition,
 %    'does_not_fit'     it was behind from the first interval.
 %
 %  The 25% margin is a judgement call, not a measurement.
@@ -288,9 +290,9 @@ replayAll  = ring_replay(service, writeS, periodS, dmaS, cfg.nBuffers);
 
 if ~keptUp
     verdict = 'does_not_fit';
-elseif margin < 1 || replayTail.overruns > 0 || ~replayTail.stable
+elseif margin < 1 || replayTail.delayed > 0
     verdict = 'not_sustainable';
-elseif margin < 1.25 || replayTail.requiredBuffers >= cfg.nBuffers
+elseif margin < 1.25
     verdict = 'marginal';
 else
     verdict = 'sustainable';
@@ -308,9 +310,9 @@ else
     emit('  fell behind after %d ensembles -- %.1f GiB, %.1f s of recording.\n', ...
         turnedAt, turnedAt * bytes.written / G, turnedAt * periodS);
 end
-emit(['  ring of %d frames: needs %d (frames held up to %.2f s = %.1f periods), ' ...
-     '%d overruns in the settled part\n'], cfg.nBuffers, replayTail.requiredBuffers, ...
-    replayTail.lifetimeMaxS, replayTail.lifetimeMaxS / periodS, replayTail.overruns);
+emit('  ring of %d frames: delays %d of %d settled ensembles, losing %.1f s a minute\n', ...
+    cfg.nBuffers, replayTail.delayed, replayTail.ensembles, ...
+    60 * replayTail.lostS / replayTail.durationS);
 emit('  DMA at %.0f%% of its link\n', 100 * dmaUtil);
 if ttChecked > 0
     emit('  time tags: %d ensembles checked, %d corrupted, %d delayed (the data is synthetic, so both should be 0)\n', ...
