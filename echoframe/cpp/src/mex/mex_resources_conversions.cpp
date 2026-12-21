@@ -194,10 +194,12 @@ void convertReceiveStruct(Beamform::ReceiveSpec &receiveSpec,
     const mxArray *hasTags = mxGetField(receiveStruct, 0, "hasTimeTags");
     receiveSpec.hasTimeTags = hasTags && mxGetScalar(hasTags) != 0.0;
     const mxArray *tick = mxGetField(receiveStruct, 0, "timeTagTickMus");
-    if (tick) receiveSpec.timeTagTickSeconds = mxGetScalar(tick) * 1e-6;
+    // receiveSpec outlives an init, so an absent field is set to its default.
+    receiveSpec.timeTagTickSeconds =
+        tick ? mxGetScalar(tick) * 1e-6 : Beamform::kDefaultTimeTagTickSeconds;
     const mxArray *period =
         mxGetField(receiveStruct, 0, "transmitReceiveTimeMus");
-    if (period) receiveSpec.eventPeriodSeconds = mxGetScalar(period) * 1e-6;
+    receiveSpec.eventPeriodSeconds = period ? mxGetScalar(period) * 1e-6 : 0.0;
 
     receiveSpec.rfSize = static_cast<int64_t>(receiveSpec.nSamples) *
                          static_cast<int64_t>(receiveSpec.nChannels) *

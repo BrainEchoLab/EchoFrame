@@ -234,6 +234,15 @@ pass = check('a doubled tick with half the ticks per event is healthy', ...
 pass = check('a doubled tick: the span is the time the events take', ...
              abs(report.spanSeconds - (nEvents - 1) * eventPeriodSeconds) < 0.02 * report.spanSeconds) && pass;
 
+%% An init without the optional fields uses the defaults, not the previous init's values
+echoframe_mex('destroy');
+echoframe_mex('init', rmfield(ReceiveSpec, {'timeTagTickMus', 'transmitReceiveTimeMus'}), initArgs{:});
+report = process_with(RF, nSamples, healthy_ticks(startTick, nEvents, nChannels, 3 * periodTicks));
+pass = check('no tick given: the span uses the default tick', ...
+             abs(report.spanSeconds - 3 * (nEvents - 1) * eventPeriodSeconds) < 0.02 * report.spanSeconds) && pass;
+pass = check('no period given: a slow sequence is not judged', ...
+             report.checked && ~report.corrupted && ~report.delayed) && pass;
+
 fprintf('\n==== %s ====\n', ternary(pass, 'ALL CHECKS PASSED', 'SOME CHECKS FAILED'));
 echoframe_cleanup_dir(out_root);
 if ~pass
