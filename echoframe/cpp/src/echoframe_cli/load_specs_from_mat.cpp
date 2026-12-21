@@ -24,6 +24,8 @@
 #include <string>
 #include <vector>
 
+#include "../efcore/time_tag_check.h"
+
 // Utility to check presence of a struct field
 static void validateField(matvar_t *s, const char *fld) {
     matvar_t *f = Mat_VarGetStructFieldByName(s, fld, 0);
@@ -75,6 +77,12 @@ static void validateFourierMatStruct(matvar_t *s) {
     validateField(s, "frequencyAxis");
     validateField(s, "planewaveDelays");
     validateField(s, "tgcVector");
+}
+
+// Whether an optional struct field is present.
+static bool hasField(matvar_t *s, const char *fld) {
+    matvar_t *f = Mat_VarGetStructFieldByName(s, fld, 0);
+    return f && f->data;
 }
 
 template <typename T>
@@ -232,6 +240,18 @@ void loadSpecsFromMat(const std::string &matFile, EchoframeResources &res) {
     R.nActiveChannels = scalar<int32_t>(Rm.get(), "nElements");
     R.activeChannelMap = channelMap.data();
     R.Fs = scalar<float>(Rm.get(), "Fs");
+
+    // Optional: describe the hardware time tags in the RF. The event period is
+    // stored in microseconds, as the sequence's timeToNextAcq.
+    if (hasField(Rm.get(), "hasTimeTags"))
+        R.hasTimeTags = scalar<int>(Rm.get(), "hasTimeTags") != 0;
+    if (hasField(Rm.get(), "timeTagTickMus"))
+        R.timeTagTickSeconds =
+            1e-6 * scalar<double>(Rm.get(), "timeTagTickMus");
+    if (hasField(Rm.get(), "transmitReceiveTimeMus"))
+        R.eventPeriodSeconds =
+            1e-6 * scalar<double>(Rm.get(), "transmitReceiveTimeMus");
+    EchoFrame::validateTimeTagSettings(R);
 
     R.rfSize =
         static_cast<int64_t>(R.nSamples) * R.nChannels * R.nTX * R.nRepeats;

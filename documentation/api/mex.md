@@ -27,6 +27,7 @@ fills in derived fields and casts each field to the type the converter expects.
 | `process_pdi_only` | `BF, saveFlag` | `PDI` |
 | `timings` | none | `timings` struct for the last `process` |
 | `storage_stats` | none | per-stream write instrumentation |
+| `time_tag_report` | none | `report` struct for the last `process` |
 | `destroy` | none | none |
 
 Any other command string raises `Unknown command.`
@@ -169,6 +170,66 @@ each a struct:
 | `slotRingDepth` | staging slots; 0 when writing from the caller's buffer |
 | `blockedTotalMs` / `blockedMaxMs` | time `process` spent waiting for queue room |
 | `verified` / `corrupted` | buffers checked, and mismatches, under `EF_STORAGE_VERIFY` |
+
+### time_tag_report
+
+Verasonics hardware writes a 32-bit counter into the first two samples of every
+channel of every TX/RX event, in 25 us ticks. Every channel of a healthy ensemble
+carries the same tag for an event, and the tag advances by one event period from
+one event to the next. A buffer that mixes data from two ensembles, as a DMA race
+does, breaks that, and a stall of the sequencer lengthens one step. The check reads
+the tags and reports; it never changes the data.
+
+The acquisition is described by optional `ReceiveSpec` fields given to `init`, and
+the check runs on every `process` call when `hasTimeTags` is true:
+
+```matlab
+ReceiveSpec.hasTimeTags = true;
+ReceiveSpec.transmitReceiveTimeMus = 67;   % time between TX/RX events
+echoframe_mex('init', ReceiveSpec, ...);
+[PDI, Bmode] = echoframe_mex('process', RF, saveFlag);
+report = echoframe_mex('time_tag_report');
+```
+
+| Field | Meaning |
+|-------|---------|
+| `hasTimeTags` | the RF carries Verasonics time tags; default `false` (for example, simulated RF has none) |
+| `transmitReceiveTimeMus` | time between TX/RX events in microseconds; absent skips every check against an expected time, and channel agreement and backward steps are still checked |
+| `timeTagTickMus` | microseconds per tick; default `25`, from the Verasonics Vantage User Manual, section 11.2 |
+
+The same tick length is used to decode the tags that are saved with the RF.
+
+The check runs on the GPU, on the RF in device memory after the host-to-device
+copy, which is the data the beamformer reads, so a corruption during that copy shows
+too. It reads the tag of **every event on every channel**. That takes about 0.23 ms
+on the clinic protocol (1.18 GB, 128 channels, 9000 events) and about 0.3 ms on
+1.7 GB with 1024 channels, against 28 to 36 ms for the copy, and the result is
+collected after the PDI transfer, which already waits for the GPU. 
+
+The report is a struct:
+
+| Field | Meaning |
+|-------|---------|
+| `checked` | false when `hasTimeTags` is not set or the data cannot carry tags |
+| `corrupted` | the channels disagree, their spans differ, time steps backwards, the ensemble is shorter than possible, or it starts before the previous one ended |
+| `delayed` | the channels agree and the sequencer took longer than expected, inside the ensemble or since the previous one |
+| `nEventsChecked` | events read on every channel: all of them |
+| `nChannelDisagreements` | events where channels disagree |
+| `firstDisagreeingEvent` | zero-based index of the first of them, or `-1` |
+| `maxChannelSpreadTicks` | largest difference between channels |
+| `maxSpanDifferenceTicks` | largest difference between the first-to-last spans of two channels |
+| `firstTagSeconds` / `lastTagSeconds` / `spanSeconds` | channel 0 |
+| `spanErrorSeconds` | span minus the expected span, `0` without a period |
+| `minStepTicks` / `minStepEvent` | shortest step between consecutive events, and the zero-based event before it |
+| `maxStepTicks` / `maxStepEvent` | longest step, and the event before it: where a stall happened |
+| `maxStepErrorSeconds` | longest step minus one event period, `0` without a period |
+| `hasPreviousEnsemble` / `gapSeconds` / `gapErrorSeconds` | the first tag minus the previous ensemble's last tag, and that minus one event period |
+| `elapsedMs` | GPU time of the check |
+
+The steps are taken on channel 0. Where the channels agree they are the same on
+every channel, and where they do not the ensemble is corrupted anyway. The first
+ensemble after `init` has no predecessor, and the gap after a pause in acquisition
+is a delay.
 
 ### destroy
 

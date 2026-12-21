@@ -22,20 +22,22 @@
 % simulate one base buffer with simulate_logo_rf, then add fresh int16
 % noise per iteration so successive buffers differ.
 %
-% Three modes (edit MODE below):
+% Four modes (edit MODE below):
 %   'compare'    (default) per-buffer acquisition step the OLD way (beamform +
 %                separate `storage` MEX) vs the NEW way (beamform + RF stored
 %                inside echoframe_mex). Averaged over several independent trials,
 %                paired/interleaved and median-based so it is stable run to run;
 %                reports pooled median +/- IQR, the paired difference, the
 %                win-rate, and each trial's median (to show run-to-run spread).
-%   'endurance'  how long can this drive carry this configuration, with RF on?
-%                Writes ENDURANCE_GB with every stream the acquisition writes,
-%                reporting the rate PER INTERVAL, and says how many frames go by
-%                before the drive falls behind. This is the mode to run before
-%                planning a recording. The others settle a per-buffer number in
-%                a handful of buffers and cap what they write, which measures
-%                the drive's write cache and flatters it. Takes minutes.
+%   'endurance'  can this machine run this sequence, with storage on, for as long
+%                as a recording lasts? Runs storage_endurance on the sequence in
+%                ENDURANCE_CONFIG: random RF of its exact size through the real
+%                process() with the streams written, ENDURANCE_GB of it, reporting
+%                the rate PER INTERVAL, the frames before it falls behind, and a
+%                verdict. This is the mode to run before planning a recording. The
+%                others settle a per-buffer number in a handful of buffers and cap
+%                what they write, which measures the drive's write cache and
+%                flatters it. Takes minutes.
 %   'fast'       single config (RF + BF storage at the default setup).
 %                One bar chart with RF / BF / total storage time + budget.
 %   'elaborate'  three 1-D sweeps:
@@ -98,6 +100,16 @@ MAX_ROW_BYTES = 16e9;
 % and a short run answers it optimistically. Clamped to half the free space.
 ENDURANCE_GB = 400;
 
+% The sequence 'endurance' mode runs, for storage_endurance. Edit it to the sequence
+% you will record with; it is effusive's default. The rate needed follows from it, so
+% TARGET_TX_RATE does not apply. See storage_endurance for every option, including
+% which streams to save.
+ENDURANCE_CONFIG = struct( ...
+    'nSamples',       512, ...      % stored RF samples per channel per event
+    'nTransmissions', 30, ...       % plane-wave angles
+    'nRepeats',       300, ...      % ensemble size
+    'txrxPeriodUs',   67);          % time between TX/RX events
+
 output_dir = fullfile(BENCH_DISKS{1}, 'echoframe_benchmark_storage');
 if ~exist(output_dir, 'dir'), mkdir(output_dir); end
 fprintf('Storage benchmark measuring %d volume(s):\n', numel(BENCH_DISKS));
@@ -115,7 +127,9 @@ end
 %% 'endurance' mode: how long can this drive carry this configuration?
 % MODE is a literal above, so only one branch is live per edit of the file.
 if strcmp(MODE, 'endurance') %#ok<UNRCH>
-    run_endurance_test(output_dir, TARGET_TX_RATE, ENDURANCE_GB);
+    ENDURANCE_CONFIG.enduranceGiB = ENDURANCE_GB;
+    ENDURANCE_CONFIG.outputDir    = output_dir;
+    storage_endurance(ENDURANCE_CONFIG);
     return;
 end
 
@@ -519,22 +533,6 @@ end
 end
 
 
-function bytes = query_free_bytes(target_path)
-%QUERY_FREE_BYTES  Usable bytes on the volume holding TARGET_PATH.
-% Same java.io.File approach echoframe_disk_monitor uses; walks up to the
-% nearest folder that exists, since the config subfolder may not be there yet.
-check_path = char(target_path);
-while ~isempty(check_path) && ~isfolder(check_path)
-    parent = fileparts(check_path);
-    if strcmp(parent, check_path), break; end
-    check_path = parent;
-end
-if isempty(check_path) || ~isfolder(check_path)
-    check_path = pwd;
-end
-bytes = double(java.io.File(check_path).getUsableSpace());
-end
-
 function result = empty_result()
 result.label              = '';
 result.axis               = '';
@@ -661,201 +659,6 @@ end
 function out = ternary(cond, a, b)
 if cond, out = a; else, out = b; end
 end
-
-function run_endurance_test(output_dir, target_tx_rate, endurance_gb)
-% How long can this drive carry this configuration, with RF on?
-%
-% This is the mode to run before planning a recording. It answers one question:
-% at the rate this configuration produces data, how many frames go by before the
-% drive stops keeping up. Everything else here measures a settled per-buffer
-% number; this one measures the number NOT settling.
-%
-% Why it has to be long. An SSD absorbs writes into a fast cache and reports its
-% burst rate for as long as that cache lasts -- tens to hundreds of GB on a large
-% drive. A short run measures the cache, calls it the sustained rate, and reports
-% a recording length the drive cannot hold.
-%
-% What it prints is a rate PER INTERVAL, not an average. An average over a run
-% that crosses the cliff smears the two regimes together and hides the thing
-% being looked for.
-%
-% RF is forced on, because RF is the load: it is ~83% of the bytes in a probe
-% configuration, and a run without it answers a question nobody asked.
-
-REPORT_EVERY = 8;        % buffers between progress lines
-SETTLE_TAIL  = 0.33;     % fraction of the run averaged for the settled rate
-
-% The configuration under test. Edit default_specs to measure the setup you will
-% record with; the defaults here are small enough to flatter the drive.
-[ProbeSpec, TransmitSpec, ReceiveSpec, ReconSpec, PDISpec, ExperimentSpec, StorageSpec] = ...
-    default_specs(1);
-tx_rate = target_tx_rate;
-
-% What the acquisition writes: every stream it writes live, RF included.
-StorageSpec.saveRF        = true;
-StorageSpec.saveBF        = true;
-StorageSpec.savePDI       = true;
-StorageSpec.saveRFTimeTag = true;
-
-[RF_base, ProbeSpec, TransmitSpec, ReceiveSpec] = ...
-    simulate_logo_rf(ProbeSpec, TransmitSpec, ReceiveSpec);
-ReceiveSpec.nSamplesIQ = ReceiveSpec.nSamples / 2;
-[ProbeSpec, ReceiveSpec, ReconSpec] = ...
-    initialize_image_reconstruction(ProbeSpec, TransmitSpec, ReceiveSpec, ReconSpec);
-
-nEns      = max(0, floor((double(ReceiveSpec.nRepeats) - double(PDISpec.ensembleSize)) / ...
-                          double(PDISpec.shiftSize)) + 1);
-bytes_rf  = double(ReceiveSpec.nSamples) * double(ReceiveSpec.nChannels) * ...
-            double(ReceiveSpec.nTransmissions) * double(ReceiveSpec.nRepeats) * 2;
-bytes_bf  = double(ReconSpec.nz) * double(ReconSpec.nx) * double(ReceiveSpec.nRepeats) * 8;
-bytes_pdi = double(ReconSpec.nz) * double(ReconSpec.nx) * nEns * 4;
-bytes_buf = bytes_rf + bytes_bf + bytes_pdi;
-
-frame_s   = double(ReceiveSpec.nTransmissions) * double(ReceiveSpec.nRepeats) / tx_rate;
-need_MBs  = bytes_buf / 1e6 / frame_s;
-
-% Size the run: the target, or half the free space, whichever is smaller.
-cfg_out    = fullfile(output_dir, 'endurance');
-if ~exist(cfg_out, 'dir'), mkdir(cfg_out); end
-free_bytes = query_free_bytes(cfg_out);
-target_b   = min(endurance_gb * 1e9, free_bytes / 2);
-n_buffers  = floor(target_b / max(bytes_buf, 1));
-if n_buffers < 4
-    error('benchmark_storage:enduranceNoRoom', ...
-          ['A buffer is %.0f MB and only %.1f GB is free at %s, so an ' ...
-           'endurance run cannot get past its own warmup. Free space, or ' ...
-           'test a configuration that writes less.'], ...
-           bytes_buf / 1e6, free_bytes / 1e9, cfg_out);
-end
-
-fprintf('\n==== endurance: how long can this drive carry this configuration? ====\n');
-fprintf('  per frame   RF %.0f MB + BF %.0f MB + PDI %.0f MB = %.0f MB\n', ...
-        bytes_rf / 1e6, bytes_bf / 1e6, bytes_pdi / 1e6, bytes_buf / 1e6);
-fprintf('  frame period %.0f ms  ->  needs %.0f MB/s sustained\n', ...
-        frame_s * 1e3, need_MBs);
-fprintf('  writing %d buffers = %.0f GB to %s\n', ...
-        n_buffers, n_buffers * bytes_buf / 1e9, cfg_out);
-fprintf(['  NOTE: this is the benchmark''s own small configuration, not a ' ...
-         'probe setup.\n        Edit default_specs to match the setup you ' ...
-         'will record with for an answer about a real recording.\n']);
-
-StorageSpec.folderStoragePath          = cfg_out;
-ExperimentSpec.numberOfPDIsExperiment  = n_buffers;
-
-[BFStorageSpec, PDIStorageSpec, RFTimeTagStorageSpec, RFStorageSpec] = ...
-    init_storage('init', StorageSpec, ReceiveSpec, ReconSpec, PDISpec, ...
-                 ExperimentSpec, TransmitSpec, ProbeSpec);
-[ProbeSpec, TransmitSpec, ReceiveSpec, ReconSpec, PDISpec] = ...
-    echoframe_validate_structs(ProbeSpec, TransmitSpec, ReceiveSpec, ReconSpec, PDISpec);
-echoframe_mex('init', ReceiveSpec, ReconSpec, PDISpec, ...
-              BFStorageSpec, PDIStorageSpec, RFTimeTagStorageSpec, RFStorageSpec);
-
-fprintf('\n  %8s %10s %12s %12s %10s\n', ...
-        'buffers', 'written', 'interval', 'cumulative', 'vs need');
-fprintf('  %8s %10s %12s %12s %10s\n', ...
-        '', 'GB', 'MB/s', 'MB/s', '');
-
-% Every rate below divides bytes by accumulated process() time.
-per_buf_s = zeros(n_buffers, 1);
-rng(1);
-proc_s    = 0;       % accumulated process() time for the whole run
-mark_s    = 0;       % ... and since the last progress line
-mark_at   = 0;
-turned_at = NaN;
-kept_up   = false;   % did any interval ever meet the requirement?
-
-for k = 1:n_buffers
-    RF = RF_base + int16(round(50 * randn(size(RF_base))));
-    t0 = tic;
-    [~, ~] = echoframe_mex('process', RF, true);
-    per_buf_s(k) = toc(t0);
-    proc_s       = proc_s + per_buf_s(k);
-    mark_s       = mark_s + per_buf_s(k);
-
-    if mod(k, REPORT_EVERY) == 0 || k == n_buffers
-        span_MBs = (k - mark_at) * bytes_buf / 1e6 / max(mark_s, eps);
-        cum_MBs  = k * bytes_buf / 1e6 / max(proc_s, eps);
-        ok       = span_MBs >= need_MBs;
-        % "Turned" means it kept up and then stopped. A configuration that was
-        % behind from the first interval never turned -- it never fit - and
-        % saying it "fell behind after 8 frames" would invite someone to record
-        % 7 frames and expect them to be fine.
-        if ok
-            kept_up = true;
-        elseif kept_up && isnan(turned_at)
-            turned_at = k;
-        end
-        fprintf('  %8d %10.1f %12.0f %12.0f %10s\n', ...
-                k, k * bytes_buf / 1e9, span_MBs, cum_MBs, ...
-                ternary(ok, 'ok', 'BEHIND'));
-        mark_s  = 0;
-        mark_at = k;
-    end
-end
-
-wstats = echoframe_mex('storage_stats');
-release_mex;
-
-% The settled rate is the tail, not the mean: the mean includes whatever burst
-% the cache absorbed at the start, which is not a rate anything can be planned
-% against.
-tail_from   = max(1, round(n_buffers * (1 - SETTLE_TAIL)));
-tail_s      = sum(per_buf_s(tail_from:end));
-tail_n      = n_buffers - tail_from + 1;
-settled_MBs = tail_n * bytes_buf / 1e6 / max(tail_s, eps);
-
-fprintf('\n  settled %.0f MB/s over the last %.1f GB, need %.0f MB/s\n', ...
-        settled_MBs, tail_n * bytes_buf / 1e9, need_MBs);
-if ~kept_up
-    fprintf(['  never kept up: behind from the first interval, so there is no ' ...
-             'recording length\n  at this configuration -- it does not fit at ' ...
-             'all.\n']);
-elseif isnan(turned_at)
-    fprintf(['  kept up for the whole %.1f GB. A longer run may still find a ' ...
-             'limit;\n  this says the drive holds at least that far.\n'], ...
-            n_buffers * bytes_buf / 1e9);
-else
-    fprintf(['  fell behind after %d frames -- %.1f GB, %.1f s of recording ' ...
-             'at this configuration.\n'], turned_at, ...
-            turned_at * bytes_buf / 1e9, turned_at * frame_s);
-end
-if settled_MBs < need_MBs
-    fprintf(['  This configuration cannot be recorded continuously on this ' ...
-             'volume:\n  it produces %.0f MB/s and the drive settles at %.0f. ' ...
-             'Turn RF off (%.0f MB/s\n  without it), lower the bandwidth, or ' ...
-             'split the streams across drives.\n'], ...
-            need_MBs, settled_MBs, (bytes_bf + bytes_pdi) / 1e6 / frame_s);
-end
-report_blocked(wstats);
-
-% Say what actually happened. local_rmdir warns and carries on when it cannot
-% delete, so announcing success unconditionally was a lie on exactly the runs
-% where it mattered.
-local_rmdir(cfg_out);
-if exist(cfg_out, 'dir')
-    fprintf(['\nNOTE: %s could not be removed and still holds about %.1f GB. ' ...
-             'Delete it by hand.\n'], cfg_out, n_buffers * bytes_buf / 1e9);
-else
-    fprintf('\n(test files removed)\n');
-end
-end
-
-
-function report_blocked(w)
-%REPORT_BLOCKED  Producer stall per stream, which is the trustworthy number.
-% Not latency: completions are only reaped when the next buffer is handed over,
-% so latency quantises to the caller's period and reads the same for a 1 GB
-% stream and a few-KB one. blockedTotalMs wraps the actual wait.
-fprintf('\n  producer stall (time storeBuffer spent waiting for a slot):\n');
-for f = {'rf', 'bf', 'pdi', 'timetag'}
-    if ~isfield(w, f{1}), continue; end
-    s = w.(f{1});
-    if ~s.saving, continue; end
-    fprintf('    %-8s %9.1f ms total, %8.1f ms worst, %d writes\n', ...
-            f{1}, s.blockedTotalMs, s.blockedMaxMs, s.writes);
-end
-end
-
 
 function run_rf_method_comparison(output_dir, target_tx_rate)
 % Compare the per-buffer ACQUISITION STEP two ways, on the same RF buffers:
@@ -1057,39 +860,4 @@ lo   = floor(idx);
 hi   = ceil(idx);
 frac = idx - lo;
 q    = x(lo) * (1 - frac) + x(hi) * frac;
-end
-
-function release_mex()
-%RELEASE_MEX  Close the storage files, then drop the module.
-%
-% Order matters and `clear mex` alone is not enough. echoframe_mex calls
-% mexLock, so clearing does not unload it and the storage handles stay open --
-% every local_rmdir that followed a bare `clear mex` failed, warned, and left
-% the row's files behind. They accumulate: 76 GB had built up in tempdir here
-% before anyone looked, on a drive whose free space is exactly what the
-% endurance question turns on.
-%
-% 'destroy' is what closes the files. Guarded because a row that never got as
-% far as initialising has nothing to destroy, and throwing here would lose the
-% results the caller is about to write.
-try
-    echoframe_mex('destroy');
-catch
-    % Not initialised, or already gone. Either way there is nothing holding a
-    % file open, which is all this needs to be true.
-end
-clear mex
-end
-
-
-function local_rmdir(p)
-% Best-effort recursive remove: retries briefly, then warns instead of erroring.
-if ~exist(p, 'dir'), return; end
-msg = '';
-for attempt = 1:5
-    [ok, msg] = rmdir(p, 's');
-    if ok, return; end
-    pause(0.3);
-end
-warning('benchmark_storage:cleanup', 'Could not remove %s (%s).', p, strtrim(msg));
 end

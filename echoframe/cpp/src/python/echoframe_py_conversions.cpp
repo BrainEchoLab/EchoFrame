@@ -24,6 +24,7 @@
 #include "../../libs/Storage/src/storage/storage_spec.h"
 #include "../beamformer/echoframe_resources_bundle.h"  // ReceiveSpec, ReconSpec
 #include "../efcore/echoframe_ci_interface.h"          // EchoframeResources
+#include "../efcore/time_tag_check.h"
 
 namespace py = pybind11;
 using namespace Beamform;   // for ReceiveSpec, ReconSpec
@@ -65,6 +66,18 @@ static ReceiveSpec to_receive(const py::dict &d) {
     auto ac = d["channel2ElementMap"].cast<py::array_t<int32_t>>();
     r.activeChannelMap = const_cast<int32_t *>(ac.data());
     r.Fs = scalar_or_first<float>(d["Fs"], "Fs");
+    // Optional: describe the hardware time tags in the RF.
+    if (d.contains("hasTimeTags"))
+        r.hasTimeTags = d["hasTimeTags"].cast<bool>();
+    if (d.contains("timeTagTickMus"))
+        r.timeTagTickSeconds =
+            1e-6 *
+            scalar_or_first<double>(d["timeTagTickMus"], "timeTagTickMus");
+    if (d.contains("transmitReceiveTimeMus"))
+        r.eventPeriodSeconds =
+            1e-6 * scalar_or_first<double>(d["transmitReceiveTimeMus"],
+                                           "transmitReceiveTimeMus");
+    EchoFrame::validateTimeTagSettings(r);
     r.rfSize =
         static_cast<int64_t>(r.nSamples) * r.nChannels * r.nTX * r.nRepeats;
     r.mNRows = r.nSamples * r.nTX * r.nRepeats;

@@ -15,6 +15,11 @@ function [ProbeSpec, TransmitSpec, ReceiveSpec, ReconSpec, PDISpec] = echoframe_
 %  double where the converter wants int32 is normal and expected -- that is what
 %  this pass is for.
 %
+%  ReceiveSpec may also carry optional fields, cast when present: hasTimeTags
+%  (logical), timeTagTickMus (double, default 25) and
+%  transmitReceiveTimeMus (double). They describe the hardware time tags in the
+%  RF, and when hasTimeTags is true every ensemble is checked against them.
+%
 %  Errors if a field is missing or empty, naming the field and the struct.
 %
 %  Note: extra fields are ignored. A stale field left on a spec is not reported
@@ -96,6 +101,19 @@ TransmitSpec = validate_and_cast(TransmitSpec, expectedTransmitSpecFields, 'Tran
 
 %% Validate and cast ReceiveSpec
 ReceiveSpec = validate_and_cast(ReceiveSpec, expectedReceiveSpecFields, 'ReceiveSpec');
+% Optional fields describing the hardware time tags in the RF. Absent for RF
+% without tags, such as simulated data.
+optionalReceiveSpecFields = {
+    'hasTimeTags', 'logical';
+    'timeTagTickMus', 'double';
+    'transmitReceiveTimeMus', 'double'
+    };
+for i = 1:size(optionalReceiveSpecFields, 1)
+    fieldName = optionalReceiveSpecFields{i, 1};
+    if isfield(ReceiveSpec, fieldName)
+        ReceiveSpec.(fieldName) = cast_field(ReceiveSpec.(fieldName), optionalReceiveSpecFields{i, 2});
+    end
+end
 
 %% Validate and cast ReconSpec
 ReconSpec = validate_and_cast(ReconSpec, expectedReconSpecFields, 'ReconSpec');
@@ -138,6 +156,8 @@ switch expectedType
         valueOut = int32(valueIn);
     case 'single'
         valueOut = single(valueIn);
+    case 'double'
+        valueOut = double(valueIn);
     case 'logical'
         valueOut = logical(valueIn);
     case 'char'
