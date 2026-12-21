@@ -223,6 +223,16 @@ pass = check('a single tag: corrupted', report.corrupted) && pass;
 pass = check('a single tag: found at that event', report.firstDisagreeingEvent == 76) && pass;
 pass = check('a single tag: the spread is the difference', report.maxChannelSpreadTicks == 9) && pass;
 
+%% A new recording does not relate to the last ensemble of the previous one
+% Each starts at startTick, before the healthy ensemble processed last has ended.
+process_with(RF, nSamples, healthy_ticks(cursor, nEvents, nChannels, periodTicks));
+for command = {'re-init experiment', 're-init storage'}
+    echoframe_mex(command{1}, BFStorageSpec, PDIStorageSpec, RFTimeTagStorageSpec);
+    report = process_with(RF, nSamples, healthy_ticks(startTick, nEvents, nChannels, periodTicks));
+    pass = check([command{1} ': the first ensemble has no predecessor'], ...
+                 report.checked && ~report.hasPreviousEnsemble && ~report.corrupted && ~report.delayed) && pass;
+end
+
 %% A different tick length
 % The same event period is half as many ticks, and the span in seconds follows.
 echoframe_mex('destroy');

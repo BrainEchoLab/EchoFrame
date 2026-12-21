@@ -449,6 +449,9 @@ void EchoFrameCore::reinitStorage(const EchoframeResources &newRes) {
 
     storageInitialized = true;
 
+    // A new recording does not follow the last ensemble of the previous one.
+    mTimeTagMonitor.reset();
+
     // Saving may have just been switched on; resize before updateCropSpecs()
     // reallocates the cropped ring.
     bfFormatter.setStorageSlots(storageSlotsFor(resources.bfStorageSpec, StorageStream::BF),
@@ -486,6 +489,9 @@ void EchoFrameCore::reinitExperiment(const EchoframeResources &newRes) {
     initStorage(resources, newBFStorageHandler, newPDIStorageHandler,
                 newRFTimeTagStorageHandler);
     storageInitialized = true;
+
+    // A new recording does not follow the last ensemble of the previous one.
+    mTimeTagMonitor.reset();
 
     bfStorageHandler = std::move(newBFStorageHandler);
     pdiStorageHandler = std::move(newPDIStorageHandler);
