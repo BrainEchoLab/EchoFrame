@@ -169,6 +169,14 @@ pass = check('stall: the long step is found where it happened', report.maxStepEv
 pass = check('stall: the long step is the stall', ...
              abs(report.maxStepErrorSeconds - 4000 * tickSeconds) < 5 * tickSeconds) && pass;
 
+%% An ensemble that starts late
+% Judged against a trusted predecessor: a corrupted ensemble is not one.
+report = process_with(RF, nSamples, healthy_ticks(cursor + uint32(5000), nEvents, nChannels, periodTicks));
+cursor = next_start(report, tickSeconds, periodTicks);
+pass = check('late start: delayed, not corrupted', report.delayed && ~report.corrupted) && pass;
+pass = check('late start: the gap error is the delay', ...
+             abs(report.gapErrorSeconds - 5000 * tickSeconds) < 5 * tickSeconds) && pass;
+
 %% Time steps backwards while every channel agrees
 T = healthy_ticks(cursor, nEvents, nChannels, periodTicks);
 T(round(nEvents / 2):end, :) = T(round(nEvents / 2):end, :) - uint32(1000);
@@ -177,13 +185,6 @@ cursor = next_start(report, tickSeconds, periodTicks);
 pass = check('backwards step: corrupted, not delayed', report.corrupted && ~report.delayed) && pass;
 pass = check('backwards step: found where it happened', report.minStepEvent == stallEvent) && pass;
 pass = check('backwards step: the step is negative', report.minStepTicks < 0) && pass;
-
-%% An ensemble that starts late
-report = process_with(RF, nSamples, healthy_ticks(cursor + uint32(5000), nEvents, nChannels, periodTicks));
-cursor = next_start(report, tickSeconds, periodTicks);
-pass = check('late start: delayed, not corrupted', report.delayed && ~report.corrupted) && pass;
-pass = check('late start: the gap error is the delay', ...
-             abs(report.gapErrorSeconds - 5000 * tickSeconds) < 5 * tickSeconds) && pass;
 
 %% DMA race: the end of memory is a later ensemble
 T = healthy_ticks(cursor, nEvents, nChannels, periodTicks);

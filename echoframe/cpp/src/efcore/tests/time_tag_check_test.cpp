@@ -344,6 +344,13 @@ int main() {
                true);
         expect("the last report is kept", monitor.lastReport().corrupted, true);
 
+        const TimeTagReport afterCorrupted =
+            monitor.update(summaryOf(second), second.layout);
+        expect("a corrupted ensemble is not a predecessor",
+               afterCorrupted.hasPreviousEnsemble, false);
+        expect("a healthy ensemble after a corrupted one is healthy",
+               afterCorrupted.corrupted || afterCorrupted.delayed, false);
+
         monitor.reset();
         const TimeTagReport r5 =
             monitor.update(summaryOf(second), second.layout);
