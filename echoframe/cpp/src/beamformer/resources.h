@@ -22,6 +22,14 @@
 namespace Beamform {
 
 /**
+ * Seconds per tick of the hardware time tag that Verasonics writes into the
+ * first two samples of every channel of every TX/RX event: a 32-bit counter
+ * with 25 us resolution (Verasonics Vantage User Manual, section 11.2, "time
+ * tag"). The same decoding is in Verasonics' own RFData_TimeTag example.
+ */
+constexpr double kDefaultTimeTagTickSeconds = 25e-6;
+
+/**
  * @brief Structure describing RF data acquisition and transducer properties.
  */
 struct ReceiveSpec {
@@ -43,6 +51,19 @@ struct ReceiveSpec {
 
     int32_t sampleMode{0};  ///< Sample mode (e.g., raw, IQ).
     float Fs{0};            ///< Sampling frequency (RF).
+
+    // Hardware time tags (optional). Absent for RF that carries none, such as
+    // simulated data.
+    /// The first two samples of every event hold a Verasonics time tag. When
+    /// true, every ensemble is checked against the tags (see
+    /// efcore/time_tag_check.h).
+    bool hasTimeTags{false};
+    /// Seconds per tag tick.
+    double timeTagTickSeconds{kDefaultTimeTagTickSeconds};
+    /// Time between consecutive TX/RX events, in seconds, from the sequence's
+    /// `timeToNextAcq`. Zero when unknown: checks against an expected time are
+    /// then skipped.
+    double eventPeriodSeconds{0.0};
 
     bool initialized{false};  ///< Initialization flag.
 };

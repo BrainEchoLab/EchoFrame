@@ -30,6 +30,8 @@
 #include "../beamformer/fourier_imaging/fourier_imaging.h"
 #include "../cuda/cuda_event_timer.hpp"
 #include "../pdi/pdi_class.cuh"
+#include "time_tag_check.h"
+#include "time_tag_check_gpu.cuh"
 
 namespace EchoFrame {
 
@@ -236,6 +238,13 @@ class EchoFrameCore {
      */
     EchoFrameStorageStats getStorageStats() const;
 
+    /**
+     * @brief Returns the integrity report of the most recent process() call.
+     * @return TimeTagReport, with checked false when
+     * ReceiveSpec.hasTimeTags is not set.
+     */
+    TimeTagReport getLastTimeTagReport() const;
+
    private:
     // Member variables.
     EchoframeResources resources;  // Bundled native resources.
@@ -264,9 +273,10 @@ class EchoFrameCore {
     bool isPDIOnlyMode;
 
     // Pre-allocated time tag buffer, kept alive across calls so async I/O
-    // (aio_write) never races a deallocation. cudaMallocHost rather than
-    // std::vector because O_DIRECT needs a page-aligned address, which
-    // alignof(double) does not give; the constructor verifies the alignment.
+    // (aio_write) never races a deallocation. Aligned operator new rather than
+    // std::vector because unbuffered writes (O_DIRECT, FILE_FLAG_NO_BUFFERING)
+    // need a page-aligned address, which alignof(double) does not give. Only
+    // the CPU fills it, so it does not need page-locked memory.
     // mTimeTags is a view into the ring, not the allocation: free mTimeTagsBase.
 
     // PDI slot process() stored, so processAndGetOutputs returns that buffer
@@ -274,6 +284,9 @@ class EchoFrameCore {
     // slot ring, and a second advance per frame wraps it before the write
     // from the first has drained.
     float *mLastPDIResult{nullptr};
+
+    TimeTagMonitor mTimeTagMonitor;
+    TimeTagGpuChecker mTimeTagGpu;
 
     double *mTimeTags{nullptr};
     double *mTimeTagsBase{nullptr};
