@@ -358,11 +358,13 @@ result.system = struct('matlab', version('-release'), 'computer', computer, ...
 if ~isempty(cfg.resultFile)
     fid = fopen(cfg.resultFile, 'w');
     if fid < 0
-        error('storage_endurance:resultFile', 'Cannot write the result to %s.', cfg.resultFile);
+        % The run is done: keep the result and still clean up.
+        warning('storage_endurance:resultFile', 'Cannot write the result to %s.', cfg.resultFile);
+    else
+        fwrite(fid, jsonencode(result, 'PrettyPrint', true));
+        fclose(fid);
+        emit('  result written to %s\n', cfg.resultFile);
     end
-    fwrite(fid, jsonencode(result, 'PrettyPrint', true));
-    fclose(fid);
-    emit('  result written to %s\n', cfg.resultFile);
 end
 
 if cfg.keepFiles
@@ -411,6 +413,14 @@ if cfg.txrxPeriodUs ~= round(cfg.txrxPeriodUs) || cfg.txrxPeriodUs < 10
 end
 if cfg.nBuffers < 2
     error('storage_endurance:badBuffers', 'cfg.nBuffers must be at least 2.');
+end
+if ~isempty(cfg.resultFile)
+    % Opened now, so a path that cannot be written fails before the run and not after it.
+    fid = fopen(cfg.resultFile, 'w');
+    if fid < 0
+        error('storage_endurance:resultFile', 'Cannot write the result to %s.', cfg.resultFile);
+    end
+    fclose(fid);
 end
 cfg.saveRF = logical(cfg.saveRF); cfg.saveBF = logical(cfg.saveBF);
 cfg.savePDI = logical(cfg.savePDI); cfg.saveRFTimeTag = logical(cfg.saveRFTimeTag);

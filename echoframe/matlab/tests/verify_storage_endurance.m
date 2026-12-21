@@ -90,6 +90,13 @@ noneCfg = rfOnlyCfg;
 noneCfg.saveRF = false;
 pass = check('nothing saved is an error', throws(@() storage_endurance(noneCfg))) && pass;
 
+%% A result file that cannot be written fails before the run
+badCfg = cfg;
+badCfg.outputDir = fullfile(out_root, 'never_run');
+badCfg.resultFile = fullfile(out_root, 'no_such_folder', 'result.json');
+pass = check('an unwritable resultFile is an error before anything is written', ...
+             throws(@() storage_endurance(badCfg)) && ~isfolder(badCfg.outputDir)) && pass;
+
 fprintf('\n==== %s ====\n', ternary(pass, 'ALL CHECKS PASSED', 'SOME CHECKS FAILED'));
 if pass
     rmdir(out_root, 's');
