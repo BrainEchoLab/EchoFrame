@@ -19,6 +19,7 @@
 #pragma once
 
 #include <cstdint>
+#include <stdexcept>
 
 #include "../beamformer/resources.h"
 
@@ -50,6 +51,22 @@ struct TimeTagCheckSpec {
     /// quantised, so a step carries up to one tick of rounding.
     int32_t toleranceTicks{3};
 };
+
+/**
+ * @brief Rejects time-tag settings that no hardware can have.
+ * @param receiveSpec Carries the tick length and the event period.
+ * @throws std::invalid_argument Unless the tick is positive and the period is
+ * not negative. The messages name the fields the front ends read.
+ */
+inline void validateTimeTagSettings(const Beamform::ReceiveSpec &receiveSpec) {
+    if (!(receiveSpec.timeTagTickSeconds > 0.0)) {
+        throw std::invalid_argument("Field 'timeTagTickMus' must be positive.");
+    }
+    if (!(receiveSpec.eventPeriodSeconds >= 0.0)) {
+        throw std::invalid_argument(
+            "Field 'transmitReceiveTimeMus' must not be negative.");
+    }
+}
 
 /**
  * @brief The check settings that follow from how an acquisition is described.

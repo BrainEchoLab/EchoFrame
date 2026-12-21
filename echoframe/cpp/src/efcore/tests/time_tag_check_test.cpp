@@ -381,6 +381,22 @@ int main() {
         expectNear("the period is taken from the spec",
                    custom.eventPeriodSeconds, 100e-6, 1e-12);
 
+        const auto rejected = [](double tickSeconds, double periodSeconds) {
+            Beamform::ReceiveSpec bad;
+            bad.timeTagTickSeconds = tickSeconds;
+            bad.eventPeriodSeconds = periodSeconds;
+            try {
+                validateTimeTagSettings(bad);
+            } catch (const std::invalid_argument &) {
+                return true;
+            }
+            return false;
+        };
+        expect("the default settings are valid", rejected(25e-6, 0.0), false);
+        expect("a zero tick is rejected", rejected(0.0, 0.0), true);
+        expect("a negative tick is rejected", rejected(-25e-6, 0.0), true);
+        expect("a negative period is rejected", rejected(25e-6, -1e-6), true);
+
         // The same tags mean twice the time with twice the tick, and the
         // period in ticks halves with it, so a healthy ensemble stays healthy.
         const Ensemble e = healthy();

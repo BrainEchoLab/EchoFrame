@@ -24,6 +24,7 @@
 #include "../../libs/Storage/src/storage/storage_spec.h"
 #include "../beamformer/echoframe_resources_bundle.h"  // ReceiveSpec, ReconSpec
 #include "../efcore/echoframe_ci_interface.h"          // EchoframeResources
+#include "../efcore/time_tag_check.h"
 
 namespace py = pybind11;
 using namespace Beamform;   // for ReceiveSpec, ReconSpec
@@ -76,6 +77,7 @@ static ReceiveSpec to_receive(const py::dict &d) {
         r.eventPeriodSeconds =
             1e-6 * scalar_or_first<double>(d["transmitReceiveTimeMus"],
                                            "transmitReceiveTimeMus");
+    EchoFrame::validateTimeTagSettings(r);
     r.rfSize =
         static_cast<int64_t>(r.nSamples) * r.nChannels * r.nTX * r.nRepeats;
     r.mNRows = r.nSamples * r.nTX * r.nRepeats;
