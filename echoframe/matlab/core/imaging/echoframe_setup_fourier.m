@@ -97,7 +97,12 @@ ReconSpec.frequencyAxis        = single(frequency_axis);
 % --- 5. Plane-wave transmit delays --------------------------------------------
 % Assumes probe elements and receive channels share origin and pitch.
 transmit_delays = TransmitSpec.transmitDelays(:,1,:) * 2*pi;   % us -> rad
-delay_Ax        = median(diff(transmit_delays(find(TransmitSpec.apodization), :)));
+active          = find(TransmitSpec.apodization);
+if numel(active) < 2
+    % No plane wave to fit: use every element, so the delays stay finite.
+    active = 1:size(transmit_delays, 1);
+end
+delay_Ax        = median(diff(transmit_delays(active, :)));
 mid_element     = floor(ProbeSpec.nElements / 2);
 mid_channel     = floor(ReceiveSpec.nChannels / 2);
 delay_b         = transmit_delays(mid_element, :) - double(mid_channel) * delay_Ax;
